@@ -4649,15 +4649,15 @@ async function csBeforeLoad(n){if(!CS.on)return true;let h=null;try{h=await CS.a
  const lm=csLm(n);let has=false;try{has=!!localStorage.getItem(slotKey(n))}catch(e){}
  if(h){try{const l=await CS.ad.lockOf(n);if(l&&l.dev&&l.dev!==csDev.id&&l.exp>csNow()){const go=await csAsk(`<h2 style="font-size:28px">☁️ Carreira aberta em outro aparelho</h2><p>Esta carreira está aberta agora no <b>${esc(l.lb||'outro aparelho')}</b> (sinal ${csWhen(l.at)}). Se continuar aqui, o outro aparelho para de salvar na nuvem e passa a salvar só nele.</p>`,[['go','Continuar aqui','pri'],['no','Voltar']]);if(go!=='go')return false}}catch(e){}}
  if(!h||h.rev===lm.rev)return true;
- if(!has||!lm.dirty&&h.rev>lm.rev){await csDown(n,h);return true}
+ if(!has||!lm.dirty&&h.rev>lm.rev)return await csDown(n,h);
  return await csConflict(n,h)}
-async function csDown(n,h){const r=await CS.ad.get(n);if(!r)return;try{const old=localStorage.getItem(slotKey(n));if(old)csBackup(n,old,'aparelho')}catch(e){}try{localStorage.setItem(slotKey(n),r.s)}catch(e){toast('Sem espaço para baixar o save da nuvem.');return}csLs(n,{rev:r.h.rev,dirty:false,at:csNow()});toast(`Save da nuvem baixado (${r.h.meta&&r.h.meta.n||''} · ${r.h.meta&&r.h.meta.d||''}).`)}
+async function csDown(n,h){let r;try{r=await CS.ad.get(n)}catch(e){toast('Não foi possível baixar o save da nuvem.');return false}if(!r){toast('Save da nuvem não encontrado.');return false}try{const old=localStorage.getItem(slotKey(n));if(old)csBackup(n,old,'aparelho')}catch(e){}try{localStorage.setItem(slotKey(n),r.s)}catch(e){toast('Sem espaço para baixar o save da nuvem.');return false}csLs(n,{rev:r.h.rev,dirty:false,at:csNow()});toast(`Save da nuvem baixado (${r.h.meta&&r.h.meta.n||''} · ${r.h.meta&&r.h.meta.d||''}).`);return true}
 function csLocalMeta(n){try{const m=JSON.parse(localStorage.getItem('tb-meta-'+n)||'null');return m?{c:m.c,n:m.j?'Sem clube':m.n,y:m.y,t:m.t}:{}}catch(e){return{}}}
 async function csConflict(n,h){const L=csLocalMeta(n),R=h.meta||{},lm=csLm(n);
  const box=(t,m,ex)=>`<div class="card" style="padding:12px"><b>${t}</b><div style="font:800 22px 'Barlow Condensed';margin:4px 0">${esc(m.n||'?')}</div><div class="mu" style="font-size:14px">Técnico ${esc(m.c||'?')} · temporada ${m.y||'?'}${m.d?' · '+esc(m.d):''}<br>${m.t||0} título(s) · ${ex}</div></div>`;
  const k=await csAsk(`<h2 style="font-size:28px">☁️ Dois saves diferentes</h2><p>Esta carreira foi jogada em dois aparelhos sem sincronizar. Escolha qual vale. O outro vira uma cópia de segurança, que dá para restaurar depois em Clube › Nuvem.</p>
   <div class="stg">${box('Neste aparelho ('+esc(csDev.lb)+')',L,'gravado aqui '+csWhen(lm.at))}${box('Na nuvem ('+esc(h.lb||'outro aparelho')+')',R,'gravado '+csWhen(h.at))}</div>`,[['loc','Ficar com o deste aparelho','pri'],['rem','Ficar com o da nuvem'],['no','Decidir depois']]);
- if(k==='rem'){await csDown(n,h);return true}
+ if(k==='rem')return await csDown(n,h);
  if(k==='loc'){try{const r=await CS.ad.get(n);if(r)csBackup(n,r.s,'nuvem')}catch(e){}const s=localStorage.getItem(slotKey(n));if(s){try{const nh=await CS.ad.put(n,s,L,h.rev,true);csLs(n,{rev:nh.rev,dirty:false,at:csNow()})}catch(e){toast('Não deu para enviar agora; tento de novo depois.')}}return true}
  return false}
 function csBackup(n,s,src){try{localStorage.setItem('tb-bak-'+n,s);localStorage.setItem('tb-bakm-'+n,JSON.stringify({src,at:csNow()}))}catch(e){}

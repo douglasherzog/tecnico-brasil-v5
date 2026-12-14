@@ -311,6 +311,35 @@ def run_suite():
                 assert local_save["loaded"], "Expected the local save to load after reload"
                 assert local_save["cash"] == expected_cash, f"Immediate reload lost the latest save: {local_save}"
 
+                cloud_restore = pg.evaluate(
+                    """async () => {
+                        const T = __T, key = 'tecnico-brasil-v1';
+                        const oldSave = localStorage.getItem(key);
+                        localStorage.setItem('tb-cs-1', JSON.stringify({ rev: 1, dirty: false }));
+                        const meta = { n: 'Cloud save', d: '14/12/2026' };
+                        T.CS.on = true;
+                        T.CS.ad = {
+                            head: async () => ({ rev: 2, meta, lb: 'outro aparelho' }),
+                            lockOf: async () => null,
+                            get: async () => ({ h: { rev: 2, meta }, s: 'remote save' }),
+                            put: async () => ({ rev: 1 }),
+                        };
+                        const setItem = Storage.prototype.setItem;
+                        try {
+                            Storage.prototype.setItem = function (name, value) {
+                                if (name === key) throw new DOMException('quota', 'QuotaExceededError');
+                                return setItem.call(this, name, value);
+                            };
+                            const proceed = await T.csBeforeLoad(1);
+                            return { proceed, preserved: localStorage.getItem(key) === oldSave };
+                        } finally {
+                            Storage.prototype.setItem = setItem;
+                        }
+                    }"""
+                )
+                assert cloud_restore["proceed"] is False, f"Failed cloud restore must block stale load: {cloud_restore}"
+                assert cloud_restore["preserved"], f"Failed cloud restore must preserve the local save: {cloud_restore}"
+
             ctx.close()
         browser.close()
 
