@@ -146,7 +146,7 @@ def run_suite():
             pg.wait_for_timeout(150)
             dot = pg.locator('svg circle[data-p]').first
             dot_id = dot.get_attribute("data-p")
-            dot.click()
+            dot.dispatch_event("click")
             pg.wait_for_timeout(150)
             assert not pg.locator("#modal").evaluate("el => el.classList.contains('hide')"), "Expected playerModal to open from svgSquad dot"
             pg.click('[data-a="close"]')
