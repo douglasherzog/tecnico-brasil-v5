@@ -9,12 +9,13 @@ Você funda um clube no interior, começa na Série D e no estadual e tenta cheg
 Abra o `index.html` no navegador. O progresso fica salvo no próprio navegador.
 
 Fora do Claude, o diário de bordo (registro de erros) fica só no aparelho, e o download de arquivos usa o download normal do navegador.
+A narração usa as vozes em português disponíveis no navegador e no dispositivo; a qualidade do timbre depende dessas vozes. Os efeitos de estádio são sintetizados localmente.
 
 ## Pastas
 
 - `index.html`: fonte canônica e jogo completo (versão 5.0).
 - `dev/`: blocos e scripts históricos de versões anteriores; essa cadeia não gera a versão 5.0 e não deve ser usada para atualizar `index.html`.
-- `tests/`: testes com Playwright (simulação de temporadas, migração e persistência de saves, troca dos visuais da partida e telas no PC e no celular; `tests/run_local.py` executa a suíte).
+- `tests/`: testes com Playwright (simulação de temporadas, migração e persistência de saves, troca dos visuais da partida, narração e renderização offline dos efeitos sonoros em PC e celular; `tests/run_local.py` executa a suíte).
 
 ## Testes
 

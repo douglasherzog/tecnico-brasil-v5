@@ -87,6 +87,70 @@ def run_suite():
                     horizontal_overflow = pg.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
                     assert not horizontal_overflow, f"{visual} mode causes horizontal overflow on mobile"
 
+            audio_pg = ctx.new_page()
+            audio_pg.on(
+                "pageerror",
+                lambda e, current_mode=mode: errors.append(f"{current_mode} audio pageerror: {e}"),
+            )
+            audio_pg.goto(INDEX_URI)
+            audio_pg.wait_for_function("() => typeof __T !== 'undefined'")
+            speech = audio_pg.evaluate(
+                """() => {
+                    const T = __T, spoken = [], oldNar = T.G.nar;
+                    const oldSpeech = Object.getOwnPropertyDescriptor(window, 'speechSynthesis');
+                    const oldUtterance = window.SpeechSynthesisUtterance;
+                    Object.defineProperty(window, 'speechSynthesis', {
+                        configurable: true,
+                        value: { speaking: false, pending: false, getVoices: () => [], cancel() {}, speak: u => spoken.push({
+                            text: u.text, rate: u.rate, pitch: u.pitch
+                        }) }
+                    });
+                    window.SpeechSynthesisUtterance = function (text) { this.text = text; };
+                    try {
+                        T.G.nar = { v: 2, st: 'cla', vol: 1 };
+                        T.nzGoal('GOL! Um belo gol do atacante.', 'cla');
+                        return spoken;
+                    } finally {
+                        T.G.nar = oldNar;
+                        if (oldSpeech) Object.defineProperty(window, 'speechSynthesis', oldSpeech);
+                        else delete window.speechSynthesis;
+                        window.SpeechSynthesisUtterance = oldUtterance;
+                    }
+                }"""
+            )
+            assert len(speech) == 1, f"Goal call should be one natural utterance, got {speech}"
+            assert "gol" in speech[0]["text"].lower() and "atacante" in speech[0]["text"].lower(), f"Goal details missing: {speech}"
+            assert 0.9 <= speech[0]["rate"] <= 1.16, f"Goal delivery rate is too extreme: {speech}"
+            assert 0.94 <= speech[0]["pitch"] <= 1.18, f"Goal delivery pitch is too extreme: {speech}"
+
+            sound = audio_pg.evaluate(
+                """async () => {
+                    const T = __T, ctx = new OfflineAudioContext(1, 44100 * 5, 44100);
+                    const old = T.sfxSwap(ctx);
+                    try {
+                        T.sfxOoh();
+                        T.sfxBoo(1);
+                        T.sfxClap(.5);
+                        T.sfxPost();
+                        T.sfxWhistles(4, .8);
+                        T.sfxChant(1, .8);
+                        const rendered = await ctx.startRendering();
+                        const data = rendered.getChannelData(0);
+                        let peak = 0, power = 0;
+                        for (const sample of data) {
+                            peak = Math.max(peak, Math.abs(sample));
+                            power += sample * sample;
+                        }
+                        return { peak, rms: Math.sqrt(power / data.length) };
+                    } finally {
+                        T.sfxBack(old);
+                    }
+                }"""
+            )
+            assert sound["rms"] > 0.001, f"Procedural crowd effects rendered silence: {sound}"
+            assert sound["peak"] < 1, f"Procedural sound mix clips: {sound}"
+            audio_pg.close()
+
             # Live tactics: change formation, pressing, width, and open individual instructions modal
             pre_tac = pg.evaluate("() => ({ f: __T.G.tac.f, pr: __T.G.tac.pr, wd: __T.G.tac.wd })")
             pg.select_option("#mFm", "4-3-3")
