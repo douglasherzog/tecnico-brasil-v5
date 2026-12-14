@@ -12,6 +12,23 @@ Fora do Claude, o diário de bordo (registro de erros) fica só no aparelho, e o
 
 ## Pastas
 
-- `index.html`: o jogo completo (versão 3.8).
-- `dev/`: os blocos (`blockN.js`) e scripts (`patchN.py`) usados para montar cada versão.
-- `tests/`: testes com Playwright (simulação de temporadas, migração de saves, telas no PC e no celular).
+- `index.html`: fonte canônica e jogo completo (versão 5.0).
+- `dev/`: blocos e scripts históricos de versões anteriores; essa cadeia não gera a versão 5.0 e não deve ser usada para atualizar `index.html`.
+- `tests/`: testes com Playwright (simulação de temporadas, migração de saves e telas no PC e no celular; `tests/run_local.py` executa a suíte).
+
+## Testes
+
+Para executar a suíte localmente, instale as dependências e o Chromium do Playwright uma vez:
+
+```powershell
+python -m pip install -r requirements-test.txt
+python -m playwright install chromium
+```
+
+Depois, rode os testes em desktop e celular:
+
+```powershell
+python tests/run_local.py
+```
+
+O GitHub Actions executa essa mesma suíte em cada push e pull request.
