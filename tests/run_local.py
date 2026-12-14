@@ -69,6 +69,24 @@ def run_suite():
             pg.click('[data-a="play"]')
             pg.wait_for_timeout(600)
 
+            for visual in ("iso", "arcade", "tv"):
+                pg.select_option("#mVisual", visual)
+                visual_state = pg.evaluate(
+                    """() => ({
+                        mode: document.querySelector('#match').dataset.visual,
+                        transform: getComputedStyle(document.querySelector('#cv')).transform,
+                        filter: getComputedStyle(document.querySelector('#cv')).filter,
+                    })"""
+                )
+                assert visual_state["mode"] == visual, f"Visual mode did not switch to {visual}: {visual_state}"
+                if visual == "iso":
+                    assert visual_state["transform"] != "none", f"Isometric view transform missing: {visual_state}"
+                if visual == "arcade":
+                    assert "saturate" in visual_state["filter"], f"Arcade color treatment missing: {visual_state}"
+                if mode == "mobile":
+                    horizontal_overflow = pg.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")
+                    assert not horizontal_overflow, f"{visual} mode causes horizontal overflow on mobile"
+
             # Live tactics: change formation, pressing, width, and open individual instructions modal
             pre_tac = pg.evaluate("() => ({ f: __T.G.tac.f, pr: __T.G.tac.pr, wd: __T.G.tac.wd })")
             pg.select_option("#mFm", "4-3-3")

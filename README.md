@@ -14,7 +14,7 @@ Fora do Claude, o diário de bordo (registro de erros) fica só no aparelho, e o
 
 - `index.html`: fonte canônica e jogo completo (versão 5.0).
 - `dev/`: blocos e scripts históricos de versões anteriores; essa cadeia não gera a versão 5.0 e não deve ser usada para atualizar `index.html`.
-- `tests/`: testes com Playwright (simulação de temporadas, migração e persistência de saves, além de telas no PC e no celular; `tests/run_local.py` executa a suíte).
+- `tests/`: testes com Playwright (simulação de temporadas, migração e persistência de saves, troca dos visuais da partida e telas no PC e no celular; `tests/run_local.py` executa a suíte).
 
 ## Testes
 
