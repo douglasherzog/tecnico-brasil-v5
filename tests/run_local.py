@@ -297,6 +297,20 @@ def run_suite():
                 assert res["same"], "Export/import roundtrip mismatch"
                 assert res["v"] == 49, f"Expected G.v == 49, got {res['v']}"
 
+                # A pending compressed save must be flushed before reload closes the page
+                pg.wait_for_timeout(500)
+                expected_cash = 987654321
+                pg.evaluate("(cash) => { __T.G.cash = cash; __T.save(); }", expected_cash)
+                pg.reload()
+                local_save = pg.evaluate(
+                    """async () => {
+                        const loaded = await __T.load();
+                        return { loaded, cash: __T.G && __T.G.cash };
+                    }"""
+                )
+                assert local_save["loaded"], "Expected the local save to load after reload"
+                assert local_save["cash"] == expected_cash, f"Immediate reload lost the latest save: {local_save}"
+
             ctx.close()
         browser.close()
 

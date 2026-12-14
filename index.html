@@ -942,11 +942,13 @@ function packP(p){const u=p.club==='USR'||p.loanOwner==='USR',x={};
 function unpackP(r){const [id,n,pi,age,t,f,m,v,pot,club,mor,fit,ct,sk,hr,hs,sal,x]=r,p={id:'p'+id,n,pos:POS[pi],age,at:{tec:t,fis:f,men:m,vel:v},pot,club,mor,fit,ct,inj:0,sk:SKIN[sk],hr:HAIR[hr],hs,sal,g:0,j:0};if(x)Object.assign(p,x);p.ovr=ovrOf(p);p.val=pval(p);return p}
 const packG=()=>JSON.stringify(Object.assign({},G,{pl:G.pl.map(packP),pk:3}));
 function unpackG(g){if(g.pk===3){g.pl=g.pl.map(unpackP);delete g.pk}return g}
-let saveSz=0,saveWarn=0;
-function save(){slotMeta();csDirty();const my=++svSeq;if(window.CompressionStream){try{saveZ(packG(),my);return}catch(e){}}savePlain()}
-function savePlain(){try{const s=packG();localStorage.setItem(KEY,s);saveSz=s.length;return}catch(e){}
- try{for(const p of G.pl)if(p.club!=='USR'&&p.h&&p.h.length>5)p.h=p.h.slice(-5);G.inbox=G.inbox.slice(0,40);const s=packG();localStorage.setItem(KEY,s);saveSz=s.length;if(!saveWarn++)toast('Pouco espaço no navegador: resumi o histórico antigo dos jogadores.')}
+let saveSz=0,saveWarn=0,savePending=false;
+function save(){slotMeta();csDirty();const my=++svSeq;savePending=true;if(window.CompressionStream){try{saveZ(packG(),my);return}catch(e){}}savePlain()}
+function savePlain(){try{const s=packG();localStorage.setItem(KEY,s);saveSz=s.length;savePending=false;return}catch(e){}
+ try{for(const p of G.pl)if(p.club!=='USR'&&p.h&&p.h.length>5)p.h=p.h.slice(-5);G.inbox=G.inbox.slice(0,40);const s=packG();localStorage.setItem(KEY,s);saveSz=s.length;savePending=false;if(!saveWarn++)toast('Pouco espaço no navegador: resumi o histórico antigo dos jogadores.')}
  catch(e){if(!saveWarn++)toast('Não consegui salvar: o navegador está sem espaço. Copie o código do jogo na aba Clube.')}}
+addEventListener('pagehide',()=>{if(savePending)savePlain()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&savePending)savePlain()});
 async function load(){try{let s=localStorage.getItem(KEY);if(s){const z=s.length;if(s.startsWith('TBZ'))s=await unZ(s);G=unpackG(JSON.parse(s));saveSz=z;rawSz=s.length;return true}}catch(e){}return false}
 const b64=u=>{let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 async function exportCode(){const s=packG();if(window.CompressionStream){const u=new Uint8Array(await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());return'TBZ'+b64(u)}return btoa(unescape(encodeURIComponent(s)))}
@@ -1442,7 +1444,7 @@ function contQualNews(){const K=G.cont||{},u='USR';const inL=K.LIB&&(K.LIB.e.d.i
  else if(inS)news('Vamos à Sul-Americana!','Vaga direta na fase de grupos da Copa Sul-Americana.');
  return inL?'Libertadores':inS?'Sul-Americana':''}
 let svSeq=0;
-function saveZ(s,my){new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(b=>{if(my!==svSeq)return;const z='TBZ'+b64(new Uint8Array(b));try{localStorage.setItem(KEY,z);saveSz=z.length;rawSz=s.length}catch(e){if(!saveWarn++)toast('Não consegui salvar: o navegador está sem espaço. Copie o código do jogo na aba Clube.')}}).catch(()=>savePlain())}
+function saveZ(s,my){new Response(new Blob([s]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(b=>{if(my!==svSeq)return;const z='TBZ'+b64(new Uint8Array(b));try{localStorage.setItem(KEY,z);saveSz=z.length;rawSz=s.length;savePending=false}catch(e){if(!saveWarn++)toast('Não consegui salvar: o navegador está sem espaço. Copie o código do jogo na aba Clube.')}}).catch(()=>{if(my===svSeq)savePlain()})}
 let rawSz=0;
 async function unZ(t){const u=Uint8Array.from(atob(t.slice(3)),c=>c.charCodeAt(0));return await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
 
