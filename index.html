@@ -286,6 +286,7 @@ label.mu{display:grid;gap:4px}
 </section>
 <div id="modal" class="modal hide"><div class="card" id="mdl"></div></div>
 
+<script src="assets/audio/manifest.js"></script>
 <script>
 {
 /* ---------- utilitários ---------- */
@@ -3453,7 +3454,7 @@ V.memoria=()=>{memD();tlSync();const R0=G.rec,cur=uOid();
  <div class="card"><h3 style="font-size:22px">🥇 Melhor do mundo</h3>${Object.keys(G.wb).sort().reverse().slice(0,12).map(y=>{const w=G.wb[y];return`<div><b class="cond" style="font-size:17px">${y}</b> ${w.map((x,i)=>`${['🥇','🥈','🥉'][i]} ${x.cid==='USR'?'<b>':''}${esc(x.n)}${x.cid==='USR'?'</b>':''} <span class="mu">(${esc(x.c)}, ${x.g} gols)</span>`).join(' · ')}</div>`}).join('')||'<p class="mu">O primeiro prêmio sai no fim da temporada.</p>'}</div></div></div>`};
 
 /* ---------- v1.9: acabamento ---------- */
-/* sons da torcida (Web Audio, sem arquivos) */
+/* áudio do estádio: Web Audio e pacote local opcional */
 let AC=null,SN=null,AU=null;
 const sndOn=()=>!(G&&G.snd===false);
 function sndOut(){if(!AC)return null;if(AU&&AU.ctx===AC)return AU.input;const input=AC.createGain(),dry=AC.createGain(),wet=AC.createGain(),room=AC.createConvolver(),comp=AC.createDynamicsCompressor(),len=Math.floor(AC.sampleRate*.28),impulse=AC.createBuffer(2,len,AC.sampleRate);for(let c=0;c<2;c++){const d=impulse.getChannelData(c);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,3)*.09}room.buffer=impulse;dry.gain.value=.92;wet.gain.value=.14;comp.threshold.value=-16;comp.knee.value=18;comp.ratio.value=3.2;comp.attack.value=.004;comp.release.value=.22;input.gain.value=.9;input.connect(dry).connect(comp);input.connect(room).connect(wet).connect(comp);comp.connect(AC.destination);AU={ctx:AC,input};return input}
@@ -3463,12 +3464,14 @@ function sndStart(){if(!sndOn())return;try{AC=AC||new(window.AudioContext||windo
  const bands=[['bandpass',430,.65,.72,-.35],['bandpass',850,.7,.34,.15],['highpass',1550,.6,.16,.48]];
  for(const [type,f,q,level,pan] of bands){const src=AC.createBufferSource(),bp=AC.createBiquadFilter(),layer=AC.createGain();src.buffer=buf;src.loop=true;bp.type=type;bp.frequency.value=f;bp.Q.value=q;layer.gain.value=level;src.connect(bp).connect(layer);
   if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=pan;layer.connect(p).connect(g)}else layer.connect(g);src.start(0,Math.random()*2.8);sources.push(src);filters.push(bp)}
- g.gain.linearRampToValueAtTime(.13*nzV(),AC.currentTime+1.6);SN={src:sources[0],sources,g,bp:filters[0]};nzStart()}catch(e){SN=null}}
+ g.gain.linearRampToValueAtTime(.13*nzV(),AC.currentTime+1.6);SN={src:sources[0],sources,g,bp:filters[0]};sfxAmb();nzStart();
+ sfxAsset('crowd_ambience',{loop:true,channel:'ambient',volume:.48,fade:1.8,onStart:()=>{const t=AC.currentTime;SN.g.gain.cancelScheduledValues(t);SN.g.gain.setValueAtTime(SN.g.gain.value,t);SN.g.gain.linearRampToValueAtTime(.0001,t+1.6)}})}catch(e){SN=null}}
 function sndSwell(v,dur){if(!SN)return;const t=AC.currentTime,g=SN.g.gain,base=.13*nzV(),target=clamp((.1+v*.11)*nzV(),base,.28*nzV());g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(target,t+.3);g.setTargetAtTime(base,t+dur,.7);SN.bp.frequency.setValueAtTime(v>.5?650:430,t);SN.bp.frequency.linearRampToValueAtTime(430,t+dur)}
-function sndWhistle(n){if(!AC||!SN)return;try{for(let k=0;k<n;k++){const t=AC.currentTime+k*.45,last=k===n-1,o=AC.createOscillator(),g=AC.createGain(),lfo=AC.createOscillator(),lg=AC.createGain(),f=rnd(2350,2850),d=last?.72:.34;
+function sndWhistleSynth(n){if(!AC||!SN)return;try{for(let k=0;k<n;k++){const t=AC.currentTime+k*.45,last=k===n-1,o=AC.createOscillator(),g=AC.createGain(),lfo=AC.createOscillator(),lg=AC.createGain(),f=rnd(2350,2850),d=last?.72:.34;
  o.type='sine';o.frequency.value=f;lfo.frequency.value=rnd(5.5,7.2);lg.gain.value=rnd(5,11);lfo.connect(lg).connect(o.frequency);g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.075*nzV(),t+.025);g.gain.setValueAtTime(.075*nzV(),t+d*.78);g.gain.linearRampToValueAtTime(.0001,t+d);
  o.connect(g).connect(sndOut());o.start(t);lfo.start(t);o.stop(t+d+.03);lfo.stop(t+d+.03)}}catch(e){}}
-function sndStop(){nzStop();if(SFXA){clearInterval(SFXA);SFXA=null}nzStopV();if(SN&&AC){const t=AC.currentTime,s=SN;SN.g.gain.cancelScheduledValues(t);SN.g.gain.setValueAtTime(SN.g.gain.value,t);SN.g.gain.linearRampToValueAtTime(0,t+.8);setTimeout(()=>{for(const src of s.sources||[s.src])try{src.stop()}catch(e){}},1000)}SN=null}
+function sndWhistle(n){if(!sfxAsset('referee_whistle',{volume:.82,channel:'referee'},()=>sndWhistleSynth(n)))sndWhistleSynth(n)}
+function sndStop(){nzStop();if(SFXA){clearInterval(SFXA);SFXA=null}sfxStopAllAssets();nzStopV();if(SN&&AC){const t=AC.currentTime,s=SN;SN.g.gain.cancelScheduledValues(t);SN.g.gain.setValueAtTime(SN.g.gain.value,t);SN.g.gain.linearRampToValueAtTime(0,t+.8);setTimeout(()=>{for(const src of s.sources||[s.src])try{src.stop()}catch(e){}},1000)}SN=null}
 function sndEv0(t,g){if(!SN)return;const now=Date.now();if(now-(sndEv.l||0)<220)return;sndEv.l=now;
  if(g&&/GOL/.test(t))sndSwell(.8,4.5);else if(/TRAVE|DEFENDE|defesa|raspando|por cima|isola|PÊNALTI|EXPULSO/.test(t))sndSwell(.42,1.8);
  if(/Bola rolando|Começa o segundo tempo|Cartão amarelo|EXPULSO/.test(t))sndWhistle(1);if(/Fim de jogo/.test(t))sndWhistle(3)}
@@ -4234,13 +4237,15 @@ const NZS={cla:['Clássico','Narração tradicional, firme e animada.'],rad:['R�
 const NZG={cla:['Que golaço!','É gol, é gol, é gol!','Balançou a rede!','Abre o placar a emoção!','Ela entrou! Lá onde a coruja dorme!'],rad:['Bah, que golaço, tchê!','Barbaridade! Que pintura!','Gol, gol, gol! Abre o peito, torcida!','É de lavar a alma, tchê!','Mas bah! Estufou o barbante!'],mod:['Finalização perfeita, chance clara convertida.','Gol com assinatura!','Que execução, do passe à conclusão!','Leitura de jogo impecável no lance.']};
 const NZQ={cla:['Uhhh! Passou perto!','Quase! A torcida já levantava!','Que chance perdida!'],rad:['Ai, ai, ai! Tirou tinta da trave, tchê!','Bah, por um fio de cabelo!','Mas que coisa, quase o gol!'],mod:['Boa chance, alto valor de xG desperdiçado.','Pressão crescendo, a chance foi real.']};
 const NZV=[['Desligada','A voz fica quieta. As frases aparecem só no texto.'],['Só gols e lances','A voz fala os gols e os lances mais importantes.'],['Tudo','A voz narra o jogo inteiro (nas velocidades mais lentas).']],NZL=[['Baixo',.55],['Médio',1],['Alto',1.5]];
-function nzD(){if(!G.nar)G.nar={v:0,st:'cla',bum:1,vol:1};return G.nar}
+function nzD(){if(!G.nar)G.nar={v:0,st:'cla',bum:1,vol:1};if(!['browser','neural'].includes(G.nar.engine))G.nar.engine='browser';if(typeof G.nar.api!=='string')G.nar.api='';return G.nar}
 const nzV=()=>{const n=G&&G.nar;return n?NZL[n.vol==null?1:n.vol][1]:1};
 const nzOk=()=>typeof window!=='undefined'&&'speechSynthesis' in window&&typeof SpeechSynthesisUtterance!=='undefined';
 function nzVoice0(){if(!nzOk())return null;const vs=speechSynthesis.getVoices()||[];return vs.find(v=>/pt[-_]BR/i.test(v.lang))||vs.find(v=>/^pt/i.test(v.lang))||null}
 function nzClean(t){return String(t).replace(/<[^>]+>/g,'').replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]/gu,'').replace(/\s+/g,' ').trim()}
 const NZIMP=/GOL|PÊNALTI|EXPULSO|TRAVE|DEFENDE|Fim de jogo|Bola rolando|segundo tempo|🎙️/;
-function nzStopV(){try{if(nzOk())speechSynthesis.cancel()}catch(e){}}
+const NZCLOUD={token:0,controller:null,audio:null,objectUrl:null,busy:false,cache:new Map(),calls:[],warned:false};
+function nzCloudStop(){NZCLOUD.token++;if(NZCLOUD.controller){NZCLOUD.controller.abort();NZCLOUD.controller=null}if(NZCLOUD.audio){NZCLOUD.audio.pause();NZCLOUD.audio.removeAttribute('src');NZCLOUD.audio.load();NZCLOUD.audio=null}if(NZCLOUD.objectUrl){URL.revokeObjectURL(NZCLOUD.objectUrl);NZCLOUD.objectUrl=null}NZCLOUD.busy=false}
+function nzStopV(){nzCloudStop();try{if(nzOk())speechSynthesis.cancel()}catch(e){console.warn('Não foi possível interromper a narração local:',e)}}
 /* bumbo da torcida */
 let NZB=null;
 function nzKick(t,v){try{const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(115,t);o.frequency.exponentialRampToValueAtTime(42,t+.16);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.002,v),t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+.32);o.connect(g).connect(sndOut());o.start(t);o.stop(t+.34)}catch(e){}}
@@ -4248,15 +4253,22 @@ function nzStart(){nzStop();if(!AC||!nzD().bum)return;NZB=setInterval(()=>{if(!S
 function nzStop(){if(NZB){clearInterval(NZB);NZB=null}}
 /* telas */
 function nzLbl(){const n=nzD();document.querySelectorAll('[data-a="nzv"]').forEach(b=>b.textContent=`🎙️ Narrador: ${['voz desligada','só gols','tudo'][n.v]}`)}
-function nzCycle(){const n=nzD();n.v=(n.v+1)%3;if(!n.v)nzStopV();else if(!nzOk())toast('Este navegador não tem voz de narração. As frases continuam no texto.');nzLbl();save()}
-function nzSet(k,v){const n=nzD();if(k==='st')n.st=v;if(k==='v'){n.v=+v;if(!n.v)nzStopV()}if(k==='vol')n.vol=+v;if(k==='bum'){n.bum=+v;if(n.bum&&SN)nzStart();else nzStop()}save();render()}
-function nzTest(){const n=nzD();if(!nzOk())return toast('Este navegador não tem voz de narração.');const old=n.v;n.v=2;nzStopV();nzSpeak(`${n.st==='rad'?'Goooooool! ':'Gooool! '}${pick(NZG[n.st])}`,true);n.v=old}
+function nzCycle(){const n=nzD();n.v=(n.v+1)%3;if(!n.v)nzStopV();else if((n.engine||'browser')!=='neural'&&!nzOk())toast('Este navegador não tem voz de narração. As frases continuam no texto.');nzLbl();save()}
+function nzSet(k,v){const n=nzD();if(k==='st')n.st=v;if(k==='engine'&&['browser','neural'].includes(v)){n.engine=v;nzStopV()}if(k==='v'){n.v=+v;if(!n.v)nzStopV()}if(k==='vol')n.vol=+v;if(k==='bum'){n.bum=+v;if(n.bum&&SN)nzStart();else nzStop()}save();render()}
+function nzApiSave(){const field=$('#nzApi');if(!field)return;const value=field.value.trim();if(!value){nzD().api='';save();render();return toast('Endereço do Worker removido.')}
+ let url;try{url=new URL(value)}catch(e){return toast('Informe um endereço válido do Cloudflare Worker.')}
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash)return toast('Use um endereço HTTPS sem usuário, senha, parâmetros ou fragmento.');
+ url.pathname=url.pathname.replace(/\/+$/,'');if(!url.pathname)url.pathname='/tts';if(url.pathname!=='/tts')return toast('O endereço deve terminar em /tts.');
+ const n=nzD();n.api=url.href.replace(/\/$/,'');NZCLOUD.warned=false;save();render();toast('Endereço neural salvo. A chave continua protegida no Worker.')}
+function nzTest(){const n=nzD();if((n.engine||'browser')!=='neural'&&!nzOk())return toast('Este navegador não tem voz de narração.');const old=n.v;n.v=2;nzStopV();nzSpeak(`${n.st==='rad'?'Goooooool! ':'Gooool! '}${pick(NZG[n.st])}`,true);n.v=old}
 function nzCard(){const n=nzD(),ok=nzOk(),vc=ok&&nzVoice();
  return`<div class="card" style="margin-bottom:14px"><h3 style="font-size:22px">🎙️ Narração e som</h3>
  <div class="mu" style="font-size:14px;margin:6px 0 4px">Estilo do narrador: <b style="color:var(--ink)">${NZS[n.st][0]}</b> · ${NZS[n.st][1]}</div><div class="btns" style="margin-top:0">${Object.entries(NZS).map(([k,x])=>`<button class="sm ${k===n.st?'on':''}" data-nz="st:${k}">${x[0]}</button>`).join('')}</div>
- <div class="mu" style="font-size:14px;margin:10px 0 4px">Voz do narrador: <b style="color:var(--ink)">${NZV[n.v][0]}</b> · ${NZV[n.v][1]}${ok?vc?'':' (sem voz em português neste aparelho: usa a voz padrão)':' Este navegador não tem voz de narração.'}</div><div class="btns" style="margin-top:0">${NZV.map((x,i)=>`<button class="sm ${i===n.v?'on':''}" data-nz="v:${i}">${x[0]}</button>`).join('')}<button class="sm" data-a="nztest">▶ Testar</button></div>${nzVoices()}
+ <div class="mu" style="font-size:14px;margin:10px 0 4px">Motor de voz</div><div class="btns" style="margin-top:0"><button class="sm ${(n.engine||'browser')==='browser'?'on':''}" data-nz="engine:browser">Voz do dispositivo</button><button class="sm" data-nz="engine:neural">Neural online</button></div>
+ <div class="mu" style="font-size:14px;margin:10px 0 4px">Voz do narrador: <b style="color:var(--ink)">${NZV[n.v][0]}</b> · ${NZV[n.v][1]}${(n.engine||'browser')==='browser'?(ok?vc?'':' (sem voz em português neste aparelho: usa a voz padrão)':' Este navegador não tem voz de narração.'):' ElevenLabs neural'}</div><div class="btns" style="margin-top:0">${NZV.map((x,i)=>`<button class="sm ${i===n.v?'on':''}" data-nz="v:${i}">${x[0]}</button>`).join('')}<button class="sm" data-a="nztest">▶ Testar</button></div>${(n.engine||'browser')==='browser'?nzVoices():''}
+ <label class="mu" for="nzApi" style="display:block;font-size:13px;margin:10px 0 4px">URL HTTPS do Cloudflare Worker</label><div class="btns" style="margin-top:0"><input id="nzApi" type="url" value="${esc(n.api)}" placeholder="https://seu-worker.workers.dev/tts" style="flex:1;min-width:220px"><button class="sm" data-a="nzapi">Salvar URL</button></div><p class="mu" style="font-size:12px;margin:6px 0 0">${n.api?'Worker configurado: '+esc(n.api):'Neural online requer um Worker configurado.'} O texto da narração será enviado ao seu Worker e ao ElevenLabs, podendo consumir créditos. A chave fica no Worker, nunca neste jogo. Só selecione a voz neural se concordar com esse envio.</p>
  <div class="mu" style="font-size:14px;margin:10px 0 4px">Volume dos sons</div><div class="btns" style="margin-top:0">${NZL.map((x,i)=>`<button class="sm ${i===(n.vol==null?1:n.vol)?'on':''}" data-nz="vol:${i}">${x[0]}</button>`).join('')}<button class="sm ${n.bum?'on':''}" data-nz="bum:${n.bum?0:1}">🥁 Bumbo da torcida: ${n.bum?'ligado':'desligado'}</button></div>
- <p class="mu" style="font-size:13px;margin:8px 0 0">O som da torcida liga e desliga na tela da partida. Ela canta mais alto quando o time pressiona e em casa. Tem apito no início, no intervalo, no segundo tempo, nos cartões e no fim do jogo.</p></div>`}
+ <p class="mu" style="font-size:13px;margin:8px 0 0">O som da torcida liga e desliga na tela da partida. ${Object.keys(SFXPACK).length?`${Object.keys(SFXPACK).length} efeitos locais estão disponíveis.`:'O pacote realista de efeitos ainda não foi gerado; os sons sintetizados seguem como alternativa.'} Há apitos, vaias, aplausos, cantos, ola, bandinha, sinalizador e sons de campo conforme os lances.</p></div>`}
 function say(t,g,nz){if(M&&M.cap){M.cap.push([t,g]);return}say0(t,g);if(!nz&&M)nzAfterSay(t,g,say)}
 function nlSay(t,g,nz){nlSay0(t,g);if(!nz&&NL)nzAfterSay(t,g,nlSay)}
 
@@ -5355,55 +5367,91 @@ function lvFoulSpot(s,x,y){const ax=s==='u'?x:100-x,ay=clamp(y,4,96);if(ax<18&&a
 /* ---- importância do jogo: clássico, decisão, casa cheia ---- */
 function mBig(){if(!M||!M.f)return 0;let b=0;if(M.clT)b+=1;if(/Final|Semifinal|Quartas|Playoff|Copa do Mundo|Libertadores/i.test(String(M.f.lab||'')))b+=1;if(M.min>=80&&Math.abs(M.gu-M.go)<=1)b+=.5;return Math.min(2,b)}
 const sfxV=()=>(sndOn()&&AC&&SN)?nzV():0;
+const SFXPACK=(window.TB_AUDIO_PACK&&window.TB_AUDIO_PACK.sounds)||{},SFXBUFFERS=new Map(),SFXLOOPS=new Map(),SFXLOOPTIMERS=new Map(),SFXFAILED=new Set();
+let SFXWARNED=false;
+function sfxAsset(id,{volume=1,delay=0,loop,channel=id,fade=0,onStart=null}={},fallback=null){
+ const asset=SFXPACK[id];if(!asset||SFXFAILED.has(id)||!sndOn()||!AC||!SN)return false;const shouldLoop=loop==null?!!asset.loop:!!loop;
+ if(shouldLoop&&SFXLOOPS.has(channel))return true;
+ const context=AC;let loaded=SFXBUFFERS.get(id);
+ if(!loaded){loaded=fetch(asset.file).then(r=>{if(!r.ok)throw new Error(`HTTP ${r.status}`);return r.arrayBuffer()}).then(data=>context.decodeAudioData(data));SFXBUFFERS.set(id,loaded)}
+ loaded.then(buffer=>{if(context!==AC||!SN||!sndOn()||(shouldLoop&&SFXLOOPS.has(channel)))return;
+  const source=context.createBufferSource(),gain=context.createGain(),t=context.currentTime+Math.max(0,delay),level=clamp(volume*nzV(),.001,1);source.buffer=buffer;source.loop=shouldLoop;
+  gain.gain.setValueAtTime(fade?.0001:level,t);if(fade)gain.gain.linearRampToValueAtTime(level,t+fade);
+  source.connect(gain).connect(sndOut());source.onended=()=>{if(shouldLoop&&SFXLOOPS.get(channel)?.source===source)SFXLOOPS.delete(channel)};
+  if(shouldLoop)SFXLOOPS.set(channel,{source,gain});if(onStart)onStart(t);source.start(t);
+ }).catch(error=>{if(SFXBUFFERS.get(id)===loaded)SFXBUFFERS.delete(id);SFXFAILED.add(id);console.warn(`Audio asset "${id}" unavailable:`,error);if(!SFXWARNED){SFXWARNED=true;toast('Um áudio do pacote não carregou; usando o som alternativo.')}if(fallback)fallback()});
+ return true;
+}
+function sfxStopAsset(channel,fade=.35){
+ const timer=SFXLOOPTIMERS.get(channel);if(timer){clearTimeout(timer);SFXLOOPTIMERS.delete(channel)}
+ const item=SFXLOOPS.get(channel);if(!item||!AC)return;const t=AC.currentTime,g=item.gain.gain;g.cancelScheduledValues(t);g.setValueAtTime(g.value,t);g.linearRampToValueAtTime(.0001,t+fade);
+ try{item.source.stop(t+fade+.05)}catch(e){}SFXLOOPS.delete(channel);
+}
+function sfxStopAllAssets(){Array.from(SFXLOOPS.keys()).forEach(channel=>sfxStopAsset(channel,.45));SFXLOOPTIMERS.forEach(timer=>clearTimeout(timer));SFXLOOPTIMERS.clear()}
+function sfxTimedLoop(id,channel,seconds,volume=1,fallback=null){
+ if(SFXLOOPS.has(channel))return true;
+ if(SFXLOOPTIMERS.has(channel))clearTimeout(SFXLOOPTIMERS.get(channel));
+ return sfxAsset(id,{loop:true,channel,volume,fade:.35,onStart:()=>{const timer=setTimeout(()=>{SFXLOOPTIMERS.delete(channel);sfxStopAsset(channel,.8)},seconds*1000);SFXLOOPTIMERS.set(channel,timer)}},fallback);
+}
 /* ruído reaproveitado */
 let SFXN=null;function sfxNoise(){if(SFXN||!AC)return SFXN;const len=AC.sampleRate*2,b=AC.createBuffer(1,len,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;SFXN=b;return b}
 function sfxNz(t,dur,{type='bandpass',f=1000,f2=null,q=1,v=.2,a=.01,r=null}={}){const s=AC.createBufferSource();s.buffer=sfxNoise();s.loop=true;const fl=AC.createBiquadFilter();fl.type=type;fl.frequency.setValueAtTime(f,t);if(f2)fl.frequency.exponentialRampToValueAtTime(f2,t+dur);fl.Q.value=q;const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0002,v),t+a);g.gain.exponentialRampToValueAtTime(.0001,t+(r||dur));s.connect(fl).connect(g).connect(sndOut());s.start(t,Math.random());s.stop(t+(r||dur)+.05);return g}
 function sfxOsc(t,dur,{type='sine',f=440,f2=null,v=.1,a=.01,det=0}={}){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);o.detune.value=det;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0002,v),t+a);g.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g).connect(sndOut());o.start(t);o.stop(t+dur+.05);return o}
 /* foguete: assobio subindo, estouro e estalinhos */
-function sfxRocket(delay=0){const V=sfxV();if(!V)return;const t=AC.currentTime+delay,up=rnd(.9,1.4);sfxNz(t,up,{f:900,f2:3200,q:6,v:.05*V,a:.05});sfxOsc(t,up,{f:1200,f2:2600,v:.018*V,a:.1});
+function sfxRocket(delay=0){if(sfxAsset('flare_crackle',{volume:.8,delay},()=>sfxRocket(delay)))return;const V=sfxV();if(!V)return;const t=AC.currentTime+delay,up=rnd(.9,1.4);sfxNz(t,up,{f:900,f2:3200,q:6,v:.05*V,a:.05});sfxOsc(t,up,{f:1200,f2:2600,v:.018*V,a:.1});
  sfxNz(t+up,1.2,{type:'lowpass',f:900,f2:120,q:.7,v:.5*V,a:.005,r:1.1});for(let i=0;i<10;i++)sfxNz(t+up+.25+Math.random()*.9,.05,{type:'highpass',f:2500,q:.5,v:.12*V*Math.random(),a:.002})}
 /* bomba na arquibancada */
-function sfxBomb(delay=0){const V=sfxV();if(!V)return;const t=AC.currentTime+delay;sfxNz(t,.9,{type:'lowpass',f:600,f2:60,q:.8,v:.6*V,a:.004,r:.85});sfxOsc(t,.4,{f:70,f2:35,v:.25*V,a:.004})}
+function sfxBomb(delay=0){if(sfxAsset('flare_crackle',{volume:.75,delay},()=>sfxBomb(delay)))return;const V=sfxV();if(!V)return;const t=AC.currentTime+delay;sfxNz(t,.9,{type:'lowpass',f:600,f2:60,q:.8,v:.6*V,a:.004,r:.85});sfxOsc(t,.4,{f:70,f2:35,v:.25*V,a:.004})}
 /* assovios da torcida (vaia de assovio) */
-function sfxWhistles(n=8,dur=2.2){const V=sfxV();if(!V)return;const t0=AC.currentTime;for(let i=0;i<n;i++){const t=t0+Math.random()*.6,f=rnd(2200,3000),d=rnd(.5,dur),o=sfxOsc(t,d,{f,f2:f*rnd(.97,1.04),v:.024*V,a:.025});const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=rnd(5.5,7.5);lg.gain.value=rnd(5,12);l.connect(lg).connect(o.frequency);l.start(t);l.stop(t+d)}}
+function sfxWhistles(n=8,dur=2.2){if(sfxAsset('crowd_whistles',{volume:.9},()=>sfxWhistles(n,dur)))return;const V=sfxV();if(!V)return;const t0=AC.currentTime;for(let i=0;i<n;i++){const t=t0+Math.random()*.6,f=rnd(2200,3000),d=rnd(.5,dur),o=sfxOsc(t,d,{f,f2:f*rnd(.97,1.04),v:.024*V,a:.025});const l=AC.createOscillator(),lg=AC.createGain();l.frequency.value=rnd(5.5,7.5);lg.gain.value=rnd(5,12);l.connect(lg).connect(o.frequency);l.start(t);l.stop(t+d)}}
 function sfxVowel(t,dur,syl='oo',volume=1,voices=10){const V=sfxV();if(!V)return;const forms=syl==='ah'?[680,1180,2550]:[470,900,2250];
  for(let i=0;i<voices;i++){const start=t+rnd(0,.22),d=dur*rnd(.72,1.04),f=rnd(105,205),o=AC.createOscillator(),mix=AC.createGain(),env=AC.createGain();
   forms.forEach((freq,j)=>{const bp=AC.createBiquadFilter(),g=AC.createGain();bp.type='bandpass';bp.frequency.value=freq*rnd(.94,1.06);bp.Q.value=j===2?1.2:1.8;g.gain.value=[.52,.32,.11][j];o.connect(bp).connect(g).connect(mix)});
   o.type=i%3?'triangle':'sawtooth';o.frequency.setValueAtTime(f,start);o.frequency.exponentialRampToValueAtTime(f*(syl==='boo'?.86:.93),start+d);env.gain.setValueAtTime(.0001,start);env.gain.exponentialRampToValueAtTime(.012*V*volume,start+.12);env.gain.setValueAtTime(.012*V*volume,start+d*.58);env.gain.exponentialRampToValueAtTime(.0001,start+d);mix.connect(env);
   if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=rnd(-.9,.9);env.connect(p).connect(sndOut())}else env.connect(sndOut());o.start(start);o.stop(start+d+.04)}}
 /* vaia e reação da arquibancada */
-function sfxBoo(dur=2.4){const V=sfxV();if(!V)return;sfxVowel(AC.currentTime,dur,'boo',.8,14);sfxNz(AC.currentTime,dur,{f:310,f2:220,q:1.5,v:.045*V,a:.3})}
+function sfxBoo(dur=2.4){if(sfxAsset('crowd_boo',{volume:.95},()=>sfxBoo(dur)))return;const V=sfxV();if(!V)return;sfxVowel(AC.currentTime,dur,'boo',.8,14);sfxNz(AC.currentTime,dur,{f:310,f2:220,q:1.5,v:.045*V,a:.3})}
 /* suspiro coletivo de quase gol */
-function sfxOoh(){const V=sfxV();if(!V)return;const t=AC.currentTime;sfxVowel(t,1.65,'oo',1,12);sfxNz(t,1.25,{f:720,f2:360,q:1.1,v:.055*V,a:.18})}
+function sfxOoh(){if(sfxAsset('crowd_gasp',{volume:.9},sfxOoh))return;const V=sfxV();if(!V)return;const t=AC.currentTime;sfxVowel(t,1.65,'oo',1,12);sfxNz(t,1.25,{f:720,f2:360,q:1.1,v:.055*V,a:.18})}
 /* palmas */
-function sfxClap(dur=2){const V=sfxV();if(!V)return;const t0=AC.currentTime,n=Math.round(dur*28);for(let i=0;i<n;i++){const t=t0+Math.random()*dur,v=(.025+Math.random()*.045)*V;sfxNz(t,.09,{type:'bandpass',f:rnd(900,1900),f2:rnd(420,850),q:.65,v,a:.001,r:.075});if(Math.random()<.42)sfxNz(t+rnd(.025,.055),.035,{type:'highpass',f:2100,f2:1300,q:.6,v:.3*v,a:.001,r:.03})}}
+function sfxClap(dur=2){if(sfxAsset('crowd_applause',{volume:.8},()=>sfxClap(dur)))return;const V=sfxV();if(!V)return;const t0=AC.currentTime,n=Math.round(dur*28);for(let i=0;i<n;i++){const t=t0+Math.random()*dur,v=(.025+Math.random()*.045)*V;sfxNz(t,.09,{type:'bandpass',f:rnd(900,1900),f2:rnd(420,850),q:.65,v,a:.001,r:.075});if(Math.random()<.42)sfxNz(t+rnd(.025,.055),.035,{type:'highpass',f:2100,f2:1300,q:.6,v:.3*v,a:.001,r:.03})}}
+function sfxCheer(){if(sfxAsset('crowd_cheer',{volume:1},()=>sfxClap(3.2)))return;sfxClap(3.2)}
+function sfxWave(){if(sfxAsset('crowd_wave',{volume:.9},()=>sfxClap(1.5)))return;sfxClap(1.5)}
+function sfxBand(){const ids=['band_loop_a','band_loop_b','band_loop_c'].filter(id=>SFXPACK[id]&&!SFXFAILED.has(id));if(!ids.length)return false;return sfxTimedLoop(pick(ids),'band',9+Math.random()*5,.78,()=>sfxHorn())}
+function sfxObjects(){if(sfxAsset('objects_on_pitch',{volume:.9},sfxObjects))return true;const V=sfxV();if(!V)return false;const t=AC.currentTime;for(let i=0;i<3;i++)sfxNz(t+i*.18,.14,{type:'lowpass',f:rnd(260,480),f2:95,q:.8,v:.14*V,a:.003,r:.13});return true}
+function sfxKick(){if(sfxAsset('ball_kick',{volume:.65},sfxKick))return;const V=sfxV();if(!V)return;const t=AC.currentTime;sfxNz(t,.12,{type:'lowpass',f:460,f2:95,q:.8,v:.15*V,a:.002,r:.11});sfxNz(t,.035,{type:'highpass',f:2100,f2:800,q:.7,v:.055*V,a:.001,r:.03})}
 /* corneta / buzina de ar */
 function sfxHorn(delay=0){const V=sfxV();if(!V)return;const t=AC.currentTime+delay,d=rnd(.7,1.5),f=rnd(220,300);for(const det of[-12,0,9]){const o=sfxOsc(t,d,{type:'sawtooth',f,v:.035*V,a:.04,det})}sfxNz(t,d,{type:'lowpass',f:1800,q:.5,v:.01*V,a:.04})}
 /* trave */
-function sfxPost(){const V=sfxV();if(!V)return;const t=AC.currentTime;sfxNz(t,.18,{type:'highpass',f:2200,f2:650,q:.55,v:.16*V,a:.001,r:.16});[510,790,1190,1730].forEach((f,i)=>sfxOsc(t,.9-i*.14,{f,f2:f*.91,v:(.045-i*.007)*V,a:.002}))}
+function sfxPost(){if(sfxAsset('goalpost_hit',{volume:.8},sfxPost))return;const V=sfxV();if(!V)return;const t=AC.currentTime;sfxNz(t,.18,{type:'highpass',f:2200,f2:650,q:.55,v:.16*V,a:.001,r:.16});[510,790,1190,1730].forEach((f,i)=>sfxOsc(t,.9-i*.14,{f,f2:f*.91,v:(.045-i*.007)*V,a:.002}))}
 /* impacto curto e ressonância da rede */
-function sfxNet(){const V=sfxV();if(!V)return;const t=AC.currentTime;sfxNz(t,.22,{type:'bandpass',f:1700,f2:620,q:.7,v:.1*V,a:.002,r:.2});[240,390,630].forEach((f,i)=>sfxOsc(t,.48-i*.08,{f,f2:f*.82,v:(.035-i*.007)*V,a:.003}))}
+function sfxNet(){if(sfxAsset('net_rattle',{volume:.75},sfxNet))return;const V=sfxV();if(!V)return;const t=AC.currentTime;sfxNz(t,.22,{type:'bandpass',f:1700,f2:620,q:.7,v:.1*V,a:.002,r:.2});[240,390,630].forEach((f,i)=>sfxOsc(t,.48-i*.08,{f,f2:f*.82,v:(.035-i*.007)*V,a:.003}))}
 /* canto da torcida: "ô-ô-ô" em coro, no ritmo do bumbo */
 const CHANT=[[0,.32,1],[.42,.32,1],[.84,.5,1.12],[1.5,.28,1],[1.84,.28,.94],[2.2,.7,1]];
-function sfxChant(rep=2,v0=1){const V=sfxV();if(!V)return;const t0=AC.currentTime+.05,base=rnd(190,230);for(let r=0;r<rep;r++)for(const [d,l,m] of CHANT){const t=t0+r*3+d;for(let k=0;k<5;k++){const o=AC.createOscillator(),f1=AC.createBiquadFilter(),f2=AC.createBiquadFilter(),g=AC.createGain(),mix=AC.createGain();o.type=k%3?'triangle':'sawtooth';o.frequency.value=base*m*(k%2?2:1)*rnd(.965,1.035);
+function sfxChant(rep=2,v0=1){const ids=['chant_home_a','chant_home_b'].filter(id=>SFXPACK[id]&&!SFXFAILED.has(id));if(ids.length&&sfxTimedLoop(pick(ids),'chant',rep*3,Math.min(1,v0),()=>sfxChant(rep,v0)))return;const V=sfxV();if(!V)return;const t0=AC.currentTime+.05,base=rnd(190,230);for(let r=0;r<rep;r++)for(const [d,l,m] of CHANT){const t=t0+r*3+d;for(let k=0;k<5;k++){const o=AC.createOscillator(),f1=AC.createBiquadFilter(),f2=AC.createBiquadFilter(),g=AC.createGain(),mix=AC.createGain();o.type=k%3?'triangle':'sawtooth';o.frequency.value=base*m*(k%2?2:1)*rnd(.965,1.035);
  f1.type='bandpass';f1.frequency.value=rnd(620,810);f1.Q.value=3.5;f2.type='bandpass';f2.frequency.value=rnd(920,1210);f2.Q.value=4.5;o.connect(f1);o.connect(f2);f1.connect(mix);f2.connect(mix);if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=rnd(-.8,.8);mix.connect(g).connect(p).connect(sndOut())}else mix.connect(g).connect(sndOut());const vv=.035*V*v0;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vv,t+.07);g.gain.setValueAtTime(vv,t+l*.7);g.gain.exponentialRampToValueAtTime(.0001,t+l);o.start(t);o.stop(t+l+.05)}
   sfxNz(t,l,{f:500,q:1,v:.05*V*v0,a:.05})}}
 /* ambiente: de tempos em tempos, conforme o tamanho do jogo e o momento */
 let SFXA=null;
 function sfxAmb(){if(SFXA)clearInterval(SFXA);SFXA=setInterval(()=>{if(!M||!M.on||M.paused||!sfxV()||!M.pp)return;const b=mBig(),heat=typeof lvHeat==='function'?lvHeat():0,r=Math.random();
  const homeSide=M.home?'u':'o',awayAtt=M.pos&&M.pos!==homeSide,cheer=.035+Math.min(2,b)*.025+heat*.025;
- if(r<cheer)sfxChant(1,.65+.12*b);
- else if(r<cheer+.055)sfxClap(.9);
- else if(awayAtt&&r<cheer+.1+heat*.04)sfxWhistles(3+Math.round(3*b),1.5)},2600)}
+ if(heat>.55&&r<.012+heat*.012)sfxWave();
+ else if(r<cheer)sfxChant(1,.65+.12*b);
+ else if(b>=1&&r<cheer+.035)sfxBand();
+ else if(r<cheer+.075)sfxClap(.9);
+ else if(awayAtt&&r<cheer+.12+heat*.04)sfxWhistles(3+Math.round(3*b),1.5)},2600)}
 /* eventos do jogo -> sons */
 function sfxEvent(t,g){if(!sfxV())return;const b=mBig();
- if(g&&/GOL/.test(t)){sfxNet();const homeGoal=(M&&M.lastG&&((M.lastG.s==='u')===!!M.home));if(homeGoal||!M){sfxClap(3.2);setTimeout(()=>sfxChant(2,1.05),850);if(b>=2&&Math.random()<.2)setTimeout(()=>sfxHorn(),1200)}else{sfxBoo(1.7);if(Math.random()<.35)sfxWhistles(5,1.8)}return}
+ if(g&&/GOL/.test(t)){sfxNet();const homeGoal=(M&&M.lastG&&((M.lastG.s==='u')===!!M.home));if(homeGoal||!M){sfxCheer();setTimeout(()=>sfxChant(2,1.05),850);if(b>=2&&Math.random()<.2)setTimeout(()=>sfxBand(),1200)}else{sfxBoo(1.7);if(Math.random()<.35)sfxWhistles(5,1.8)}return}
  if(/TRAVE|trave/.test(t))sfxPost();
  if(/TRAVE|raspando|por cima|Quase|quase|isola|passa perto|DEFENDE|defesa/.test(t))sfxOoh();
  if(/Cartão amarelo|EXPULSO|vermelho/.test(t)&&Math.random()<.45)sfxWhistles(4+Math.round(3*b),1.8);
  if(/catimba|Catimba|cera|Cera|retarda|demora/.test(t))sfxBoo(2.2);
- if(/POLÊMICA|anula|inventada|Revolta|roubando/i.test(t)){sfxBoo(2.6);sfxWhistles(10,2.4)}
- if(/TUMULTO|bomba|sinalizador|Brigada/i.test(t)){sfxBomb();sfxBomb(.7);sfxWhistles(8,2)}
+ if(/POLÊMICA|anula|inventada|Revolta|roubando/i.test(t)){if(!sfxAsset('crowd_heckle',{volume:.9},()=>sfxBoo(2.6)))sfxBoo(2.6);sfxWhistles(10,2.4)}
+ if(/sinalizador|fumaça|foguete/i.test(t)){sfxRocket();sfxWhistles(5,1.8)}
+ if(/objetos?.*(gramado|campo)|garrafas?|copos? atirados/i.test(t)){sfxObjects();sfxWhistles(4,1.8)}
+ if(/TUMULTO|bomba|Brigada/i.test(t)){sfxBoo(2.4);sfxWhistles(8,2)}
+ if(/chuta|finaliza|dispara|cabeceia|bate cruzado/i.test(t)&&Math.random()<.7)sfxKick();
  if(/Bola rolando/.test(t)&&b)sfxChant(1,.65);
  if(/É dia de|Arquibancada lotada/.test(t))setTimeout(()=>sfxChant(2,1),1800);
  if(/Fim de jogo/.test(t)){const w=M&&(M.home?M.gu>M.go:M.go>M.gu),l=M&&(M.home?M.gu<M.go:M.go<M.gu);if(l){sfxBoo(3.5);sfxWhistles(8,2.5)}else if(w){sfxClap(3);sfxChant(2,1)}}
@@ -5411,14 +5459,38 @@ function sfxEvent(t,g){if(!sfxV())return;const b=mBig();
 function sndEv(t,g){sndEv0(t,g);try{sfxEvent(t,g)}catch(e){}}
 /* ---- narração: frases curtas, emoção, pausas e variação de tom ---- */
 function nzInt(){if(!M)return 0;const d=Math.abs(M.gu-M.go);return clamp((M.min>=75?.5:0)+(d<=1?.3:0)+mBig()*.3,0,1)}
-function nzSeq(parts,cut){const n=nzD();if(!n.v||!nzOk())return;if(cut)speechSynthesis.cancel();const v=nzVoice(),st=n.st||'cla',clean=parts.map(p=>({t:nzPron(p.t),p})).filter(x=>x.t);if(!clean.length)return;
+function nzBrowserSpeak(txt,rate,pitch){if(!nzOk()){toast('Voz do dispositivo indisponível.');return false}const v=nzVoice();try{const u=new SpeechSynthesisUtterance(txt);u.lang=v&&v.lang?v.lang:'pt-BR';if(v)u.voice=v;u.rate=rate;u.pitch=pitch;u.volume=Math.min(1,.9*nzV());speechSynthesis.speak(u);return true}catch(error){console.warn('Falha ao iniciar a voz do dispositivo:',error);toast('Não foi possível iniciar a voz do dispositivo.');return false}}
+function nzCloudFallback(txt,rate,pitch,error){if(error)console.warn('Voz neural indisponível; usando alternativa local:',error);if(!NZCLOUD.warned){NZCLOUD.warned=true;toast('A voz neural falhou; usando a voz do dispositivo.')}if(nzOk())nzBrowserSpeak(txt,rate,pitch);else toast('A voz neural falhou e este aparelho não oferece voz local.')}
+async function nzCloudSpeak(txt,rate,pitch){
+ const endpoint=nzD().api;if(!endpoint){if(!NZCLOUD.warned){NZCLOUD.warned=true;toast('Configure a URL do Worker para ativar a voz neural. Usando a voz do dispositivo.')}if(nzOk())nzBrowserSpeak(txt,rate,pitch);else toast('Configure o Worker neural; este aparelho não oferece voz local.');return}
+ if(txt.length>600){nzCloudFallback(txt,rate,pitch,new Error('Texto maior que o limite de 600 caracteres.'));return}
+ let url;try{url=new URL(endpoint);if(url.protocol!=='https:'||url.username||url.password)throw new Error('O Worker precisa usar HTTPS e não pode incluir credenciais.')}catch(error){nzCloudFallback(txt,rate,pitch,error);return}
+ const token=++NZCLOUD.token;NZCLOUD.busy=true;
+ try{
+  let blob=NZCLOUD.cache.get(txt);
+  if(!blob){const now=Date.now();NZCLOUD.calls=NZCLOUD.calls.filter(time=>now-time<60000);if(NZCLOUD.calls.length>=18){NZCLOUD.busy=false;nzCloudFallback(txt,rate,pitch,new Error('Limite local de chamadas neurais por minuto atingido.'));return}
+   const controller=new AbortController();NZCLOUD.controller=controller;NZCLOUD.calls.push(now);const timeout=setTimeout(()=>controller.abort(),25000);let response;
+   try{response=await fetch(url.href,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:txt}),signal:controller.signal,credentials:'omit',cache:'no-store'})}finally{clearTimeout(timeout);if(NZCLOUD.controller===controller)NZCLOUD.controller=null}
+   if(!response.ok)throw new Error(`Worker respondeu HTTP ${response.status}.`);
+   blob=await response.blob();if(!blob.size||!/^audio\//i.test(blob.type))throw new Error('O Worker não retornou um áudio válido.');
+   NZCLOUD.cache.set(txt,blob);while(NZCLOUD.cache.size>12)NZCLOUD.cache.delete(NZCLOUD.cache.keys().next().value);
+  }
+  if(token!==NZCLOUD.token)return;
+  NZCLOUD.controller=null;const objectUrl=URL.createObjectURL(blob),audio=new Audio(objectUrl);NZCLOUD.objectUrl=objectUrl;NZCLOUD.audio=audio;audio.volume=clamp(.9*nzV(),0,1);
+  let settled=false;const cleanup=()=>{URL.revokeObjectURL(objectUrl);if(NZCLOUD.audio===audio){NZCLOUD.audio=null;NZCLOUD.objectUrl=null;NZCLOUD.busy=false}};
+  const fail=error=>{if(settled)return;settled=true;audio.pause();cleanup();if(token===NZCLOUD.token)nzCloudFallback(txt,rate,pitch,error)};
+  audio.onended=()=>{if(settled)return;settled=true;cleanup()};audio.onerror=()=>fail(new Error('Não foi possível reproduzir o áudio neural.'));
+  try{await audio.play()}catch(error){fail(error)}
+ }catch(error){if(token!==NZCLOUD.token)return;NZCLOUD.controller=null;NZCLOUD.busy=false;nzCloudFallback(txt,rate,pitch,error)}
+}
+function nzSeq(parts,cut){const n=nzD(),engine=n.engine||'browser';if(!n.v||(engine!=='neural'&&!nzOk()))return;if(cut)nzStopV();const st=n.st||'cla',clean=parts.map(p=>({t:nzPron(p.t),p})).filter(x=>x.t);if(!clean.length)return;
  let weight=0,rate=0,pitch=0,big=false;for(const x of clean){const w=Math.max(1,x.t.length);weight+=w;rate+=w*(x.p.r||1);pitch+=w*(x.p.p||1);big=big||!!x.p.big}
  let txt=clean.map(x=>x.t).join(' ');if(st==='rad')txt=nzGaucho(txt,big);
- try{const u=new SpeechSynthesisUtterance(txt);u.lang=v&&v.lang?v.lang:'pt-BR';if(v)u.voice=v;
-  const base=st==='rad'?1.02:st==='mod'?.98:1;u.rate=clamp(base*rate/weight,.9,1.16);u.pitch=clamp((pitch/weight)*(st==='rad'?.98:st==='mod'?.96:1),.94,1.18);u.volume=Math.min(1,.9*nzV());speechSynthesis.speak(u)}catch(e){}}
+ const base=st==='rad'?1.02:st==='mod'?.98:1,voiceRate=clamp(base*rate/weight,.9,1.16),voicePitch=clamp((pitch/weight)*(st==='rad'?.98:st==='mod'?.96:1),.94,1.18);
+ if(engine==='neural'){nzCloudSpeak(txt,voiceRate,voicePitch);return}nzBrowserSpeak(txt,voiceRate,voicePitch)}
 function nzShort(t){let s=nzClean(t).replace(/\([^)]*\)/g,'').replace(/\s+/g,' ').trim();const fr=s.match(/[^.!?…]+[.!?…]*/g)||[s];let o=fr[0];if(fr[1]&&(o.length<45||/\.\.\.$/.test(o)))o+=' '+fr[1];return o.trim()}
-function nzSpeak(t,big){const n=nzD();if(!n.v||!nzOk())return;const imp=big||NZIMP.test(t);if(n.v===1&&!imp)return;const fast=(M&&M.spd>=3)||(typeof NL!=="undefined"&&NL&&NL.spd>=2);if(fast&&!big)return;
- if(speechSynthesis.speaking||speechSynthesis.pending){if(!imp)return;speechSynthesis.cancel()}
+function nzSpeak(t,big){const n=nzD(),engine=n.engine||'browser';if(!n.v||(engine!=='neural'&&!nzOk()))return;const imp=big||NZIMP.test(t);if(n.v===1&&!imp)return;const fast=(M&&M.spd>=3)||(typeof NL!=="undefined"&&NL&&NL.spd>=2);if(fast&&!big)return;
+ if(NZCLOUD.busy||(nzOk()&&(speechSynthesis.speaking||speechSynthesis.pending))){if(!imp)return;nzStopV()}
  const s=nzShort(t);if(!s)return;const it=nzInt(),exc=/!/.test(s),sus=/\.\.\.$/.test(s);
  nzSeq([{t:s,r:1+(exc?.035:0)+it*.025,p:1+(sus?.025:0)+it*.035,big}])}
 function nzGoal(t,st){const L=M&&M.lastG,ph=R()<.75?pick(NZG[st]):'';if(!M||!L){nzSeq([{t:`Gooool! ${nzShort(t)}`,r:.94,p:1.12,big:1}],true);return ph}
@@ -5426,7 +5498,7 @@ function nzGoal(t,st){const L=M&&M.lastG,ph=R()<.75?pick(NZG[st]):'';if(!M||!L){
  const call=st==='mod'?`${scorer} Marca para o ${tm}.`:`É do ${tm}! ${scorer}`;
  const P2=[{t:o,r:.94,p:1.1,big:1},{t:call,r:1.02,p:1.05,big:1}];if(ph)P2.push({t:ph,r:1,p:1.02,big:1});P2.push({t:`No placar, ${hn}, ${gh}; ${an}, ${ga}.`,r:.96,p:1,big:1});nzSeq(P2,true);return ph}
 function nzAfterSay(t,g,sayF){if(!t||String(t).startsWith('🎙️'))return;const n=nzD(),st=n.st||'cla';
- if(g&&/GOL/.test(t)){if(!n.v||!nzOk()){if(R()<.7)sayF(`🎙️ ${pick(NZG[st])}`,0,1);return}const ph=nzGoal(t,st);if(ph)sayF(`🎙️ ${ph}`,0,1);return}
+ if(g&&/GOL/.test(t)){if(!n.v||(n.engine!=='neural'&&!nzOk())){if(R()<.7)sayF(`🎙️ ${pick(NZG[st])}`,0,1);return}const ph=nzGoal(t,st);if(ph)sayF(`🎙️ ${ph}`,0,1);return}
  if(/TRAVE|raspando|por cima|Quase|quase/.test(t)&&R()<.4){const q=pick(NZQ[st]);nzSeq([{t:q,r:1.12,p:1.25,big:1}],true);sayF(`🎙️ ${q}`,0,1);return}
  nzSpeak(t)}
 function lvGoal(s,p,a,fast){if(M)M.lastG={s,n:p&&p.n};return lvGoal3(s,p,a,fast)}
@@ -5534,7 +5606,7 @@ document.addEventListener('click',e=>{const dp=!e.target.closest('button')&&e.ta
  if(d.int){G.tr.int=+d.int;if(G.tr.auto){G.tr.auto=false;toast('Você assumiu o comando do treino')}save();render();return}
  if(d.staff){hireStaff(d.staff);return}
  if(d.flg){flg=d.flg;render();return}if(d.ntt){ntTab=d.ntt;render();return}if(d.nap){ntApply(d.nap);return}if(d.ap){applyJob(d.ap);return}if(d.ntc){ntToggle(d.ntc,1);return}if(d.ntx){ntToggle(d.ntx,0);return}
- const a=d.a;if(!a)return;if(careerAct(a))return;
+ const a=d.a;if(!a)return;if(a==='nzapi'){nzApiSave();return}if(careerAct(a))return;
  if(a==='go')goOn();
  if(a==='play'){const f=curUF();if(f)startMatch(f)}
  if(a==='quick')quickPlay();
@@ -5569,7 +5641,8 @@ G=null;prev();G=null;
 $('#sGo').onclick=()=>{csLs(curSlot(),{rev:0,dirty:true,force:1,at:Date.now()});newGame({name:$('#sName').value.trim()||'Meu Clube',short:($('#sShort').value.trim()||'CLB').slice(0,3),city:$('#sCity').value.trim()||'Rio Pardo',coach:$('#sCoach').value.trim()||'Técnico',c1:pc1,c2:pc2,pat:$('#sPat').value});G.dif=+$('#sDif').value;start();chalStart($('#sMode').value)};
 $('#sLoad').onclick=async()=>{if(await csBeforeLoad(curSlot())===false)return;if(await load())start();else $('#sMsg').textContent='Nenhum jogo salvo neste navegador. Se você tem um código, comece um jogo e cole na aba Clube.'};
 slotSel(curSlot());hmInit();csConnect(false);
-window.__T={get G(){return G},advance,quickPlay,curUF,newGame,start,render,finishUser,save,load,packG,exportCode,importCode,playerModal,clubModal,showSummary,startMatch,get M(){return M},board,tot,mkCont,contView,takeJob,leaveJob,openVac,careerEnd,promote,flOf,userFL,jobAct,lvM:()=>M,sfxRocket,sfxBomb,sfxWhistles,sfxBoo,sfxOoh,sfxClap,sfxHorn,sfxPost,sfxChant,nzShort,nzGoal,mBig,sfxSwap:c=>{const o=[AC,SN,SFXN];AC=c;SN={};SFXN=null;return o},sfxBack:o=>{AC=o[0];SN=o[1];SFXN=o[2]},lvSubScene,subFlush,subLeft,ceraOk,lvOffScene,lvAdvScene,lvVarBeats,lvVarAfterGoal,lvDropBall,segUp,brbUse,brbTick,varOn,subModal,subSug,subDo,lvInjury,lvRefPol,refOf,lvRiot,lvCatimba,lvStretcher,nzPron,lvKickoff,lvTunnel,lvAttack,lvWingPlay,lvCutPlay,lvFoulScene,lvArgue,lvHeat,lvFKScene,lvCornerScene,lvPenScene,lvSkill,lvThrowScene,lvGKScene,CS,csConnect,csPush,csBeforeLoad,csLm,csDev,csBeat,dgLog,dgFlush,DG,mkNC,ncU,ncView,ncAll,ncFix,mkEst2,e2Fill,e2U,e2Pos,est2D,e2View,e2All,estObj,hmEnter,hmSlots,HM,hmDraw,shData,shImg,shOpen,shAct,shCode,shDec,shMe,shRank,shMatchLive,projNew,projMonthly,projTick,drmPick,drmTick,legPts,ACH,nzB:()=>NZB,nzD,nzSet,nzCycle,nzAfterSay,nzSpeak,nzCard,edClub,edCSave,edCRst,edPl,edPSave,edPack,edApplyPack,edAuto,edQ,mkFGF,fgfView,chView,cmpEnd,fiD,fiCalc,fiBuyOk,fiAsk,fiAns,fiMonthly,fiTk,fiCard,anD,anIns,anView,oRep,uLgPos,pfBar,difSet,langSet,rptText,rptHTML,i18n,chalStart,chalMonthly,achTick,slotSel,curSlot,slotInfo,evD,preChoose,evMail,evMonthly,preOpen,mgrD,mgrMonthly,presAns,auxHire,licBuy,ctFine,dmNew,camToggle,celeStart,negModal,negAns,dlRun,dlModal,optMonthly,clsTick,clsOf,mkD,persOf,persTick,persAfter,capt,clqs,setCapt,worldTick,wD,rumorTick,fanPosts,feedOf:()=>G.feed,ntLive,nlSkip,tutShow,themeToggle,nlM:()=>NL,memAfter,memAwards,hofCheck,tlAdd,memD,stdD,stdBuild,ctUp,spoMonthly,troSync,clubCard,riskF,loadOf,rotXI,injMul,medUp,ythMonthly,ythPromote,ythReport,ythUp,scHire,ythD,tacMod,spQ,tacSet,tacIns,isCl,rivalsOf,clName,rivCard,pressOpen,pressAns,lockerTick,talkAns,meetModal,meetAns,fanOf,wcRound,wcT,wcTeams,afRound,mkAF,afBoot,euEnd,mkEU,ueRound,flOrder,set ctab(v){ctab=v},set ntTab(v){ntTab=v}};
+window.__T={get G(){return G},advance,quickPlay,curUF,newGame,start,render,finishUser,save,load,packG,exportCode,importCode,playerModal,clubModal,showSummary,startMatch,get M(){return M},board,tot,mkCont,contView,takeJob,leaveJob,openVac,careerEnd,promote,flOf,userFL,jobAct,lvM:()=>M,sfxRocket,sfxBomb,sfxWhistles,sfxBoo,sfxOoh,sfxClap,sfxHorn,sfxPost,sfxChant,nzShort,nzGoal,mBig,sfxSwap:c=>{const o=[AC,SN,SFXN];AC=c;SN={};SFXN=null;return o},sfxBack:o=>{AC=o[0];SN=o[1];SFXN=o[2]},lvSubScene,subFlush,subLeft,ceraOk,lvOffScene,lvAdvScene,lvVarBeats,lvVarAfterGoal,lvDropBall,segUp,brbUse,brbTick,varOn,subModal,subSug,subDo,lvInjury,lvRefPol,refOf,lvRiot,lvCatimba,lvStretcher,nzPron,lvKickoff,lvTunnel,lvAttack,lvWingPlay,lvCutPlay,lvFoulScene,lvArgue,lvHeat,lvFKScene,lvCornerScene,lvPenScene,lvSkill,lvThrowScene,lvGKScene,CS,csConnect,csPush,csBeforeLoad,csLm,csDev,csBeat,dgLog,dgFlush,DG,mkNC,ncU,ncView,ncAll,ncFix,mkEst2,e2Fill,e2U,e2Pos,est2D,e2View,e2All,estObj,hmEnter,hmSlots,HM,hmDraw,shData,shImg,shOpen,shAct,shCode,shDec,shMe,shRank,shMatchLive,projNew,projMonthly,projTick,drmPick,drmTick,legPts,ACH,nzB:()=>NZB,nzD,nzSet,nzCycle,nzAfterSay,nzSpeak,nzCard,nzCloudSpeak,nzCloudStop,edClub,edCSave,edCRst,edPl,edPSave,edPack,edApplyPack,edAuto,edQ,mkFGF,fgfView,chView,cmpEnd,fiD,fiCalc,fiBuyOk,fiAsk,fiAns,fiMonthly,fiTk,fiCard,anD,anIns,anView,oRep,uLgPos,pfBar,difSet,langSet,rptText,rptHTML,i18n,chalStart,chalMonthly,achTick,slotSel,curSlot,slotInfo,evD,preChoose,evMail,evMonthly,preOpen,mgrD,mgrMonthly,presAns,auxHire,licBuy,ctFine,dmNew,camToggle,celeStart,negModal,negAns,dlRun,dlModal,optMonthly,clsTick,clsOf,mkD,persOf,persTick,persAfter,capt,clqs,setCapt,worldTick,wD,rumorTick,fanPosts,feedOf:()=>G.feed,ntLive,nlSkip,tutShow,themeToggle,nlM:()=>NL,memAfter,memAwards,hofCheck,tlAdd,memD,stdD,stdBuild,ctUp,spoMonthly,troSync,clubCard,riskF,loadOf,rotXI,injMul,medUp,ythMonthly,ythPromote,ythReport,ythUp,scHire,ythD,tacMod,spQ,tacSet,tacIns,isCl,rivalsOf,clName,rivCard,pressOpen,pressAns,lockerTick,talkAns,meetModal,meetAns,fanOf,wcRound,wcT,wcTeams,afRound,mkAF,afBoot,euEnd,mkEU,ueRound,flOrder,set ctab(v){ctab=v},set ntTab(v){ntTab=v}};
 }
+Object.assign(window.__T,{sfxAsset,sfxStopAsset});
 </script>
 </body></html>

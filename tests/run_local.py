@@ -123,6 +123,64 @@ def run_suite():
             assert 0.9 <= speech[0]["rate"] <= 1.16, f"Goal delivery rate is too extreme: {speech}"
             assert 0.94 <= speech[0]["pitch"] <= 1.18, f"Goal delivery pitch is too extreme: {speech}"
 
+            neural = audio_pg.evaluate(
+                """async () => {
+                    const T = __T, oldNar = T.G.nar, oldFetch = window.fetch, oldAudio = window.Audio;
+                    const oldUtterance = window.SpeechSynthesisUtterance;
+                    const requests = [];
+                    let plays = 0, fakeAudio;
+                    window.fetch = async (url, options) => {
+                        requests.push({ url: String(url), options });
+                        return new Response(new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/mpeg' }));
+                    };
+                    window.Audio = function (src) {
+                        fakeAudio = this;
+                        this.src = src;
+                        this.volume = 1;
+                        this.paused = true;
+                        this.play = async () => { plays++; this.paused = false; };
+                        this.pause = () => { this.paused = true; };
+                        this.removeAttribute = () => {};
+                        this.load = () => {};
+                    };
+                    try {
+                        T.G.nar = { v: 2, st: 'cla', vol: 1, engine: 'neural', api: 'https://worker.example/tts' };
+                        await T.nzCloudSpeak('Teste neural', 1, 1);
+                        T.nzCloudStop();
+                        window.SpeechSynthesisUtterance = undefined;
+                        T.nzAfterSay('Golaço! GOL!', 1, () => {});
+                        await new Promise(resolve => setTimeout(resolve, 10));
+                        const result = {
+                            url: requests[0].url,
+                            method: requests[0].options.method,
+                            text: JSON.parse(requests[0].options.body).text,
+                            goalText: requests[1] && JSON.parse(requests[1].options.body).text,
+                            plays,
+                            volume: fakeAudio.volume,
+                        };
+                        T.nzCloudStop();
+                        result.stopped = fakeAudio.paused;
+                        return result;
+                    } finally {
+                        T.nzCloudStop();
+                        T.G.nar = oldNar;
+                        window.fetch = oldFetch;
+                        window.Audio = oldAudio;
+                        window.SpeechSynthesisUtterance = oldUtterance;
+                    }
+                }"""
+            )
+            assert neural["url"] == "https://worker.example/tts" and neural["method"] == "POST", (
+                f"Neural narration did not use the configured Worker endpoint: {neural}"
+            )
+            assert neural["text"] == "Teste neural", (
+                f"Neural narration did not send and play the generated audio: {neural}"
+            )
+            assert neural["goalText"] and "gol!" in neural["goalText"].lower() and neural["plays"] == 2, (
+                f"Goal narration should use neural voice even when device speech synthesis is unavailable: {neural}"
+            )
+            assert neural["volume"] == 0.9 and neural["stopped"], f"Neural audio volume/stop failed: {neural}"
+
             sound = audio_pg.evaluate(
                 """async () => {
                     const T = __T, ctx = new OfflineAudioContext(1, 44100 * 5, 44100);
@@ -149,6 +207,39 @@ def run_suite():
             )
             assert sound["rms"] > 0.001, f"Procedural crowd effects rendered silence: {sound}"
             assert sound["peak"] < 1, f"Procedural sound mix clips: {sound}"
+
+            packed = audio_pg.evaluate(
+                """async () => {
+                    const T = __T, oldFetch = window.fetch, sampleCount = 4410;
+                    const bytes = new ArrayBuffer(44 + sampleCount * 2), view = new DataView(bytes);
+                    view.setUint32(0, 0x46464952, true); view.setUint32(4, 36 + sampleCount * 2, true);
+                    view.setUint32(8, 0x45564157, true); view.setUint32(12, 0x20746d66, true);
+                    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+                    view.setUint32(24, 44100, true); view.setUint32(28, 88200, true);
+                    view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+                    view.setUint32(36, 0x61746164, true); view.setUint32(40, sampleCount * 2, true);
+                    for (let i = 0; i < sampleCount; i++) view.setInt16(44 + i * 2, Math.sin(i * 2 * Math.PI * 220 / 44100) * 4000, true);
+                    let fetches = 0;
+                    window.fetch = async () => { fetches++; return new Response(bytes, { headers: { 'Content-Type': 'audio/wav' } }); };
+                    window.TB_AUDIO_PACK.sounds.test_loop = { file: 'test.wav', loop: true };
+                    const ctx = new OfflineAudioContext(1, 44100, 44100), oldAudio = T.sfxSwap(ctx);
+                    try {
+                        const started = T.sfxAsset('test_loop', { loop: true, channel: 'test', volume: .5, fade: .1 });
+                        await new Promise(resolve => setTimeout(resolve, 30));
+                        T.sfxStopAsset('test', .1);
+                        const rendered = await ctx.startRendering(), data = rendered.getChannelData(0);
+                        let peak = 0;
+                        for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+                        return { started, fetches, peak };
+                    } finally {
+                        T.sfxBack(oldAudio);
+                        window.fetch = oldFetch;
+                        delete window.TB_AUDIO_PACK.sounds.test_loop;
+                    }
+                }"""
+            )
+            assert packed["started"] and packed["fetches"] == 1, f"Generated sound asset did not load exactly once: {packed}"
+            assert packed["peak"] > 0.001 and packed["peak"] < 1, f"Generated sound asset failed to play cleanly: {packed}"
             audio_pg.close()
 
             # Live tactics: change formation, pressing, width, and open individual instructions modal
