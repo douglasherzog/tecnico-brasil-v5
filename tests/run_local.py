@@ -69,6 +69,67 @@ def run_suite():
             pg.click('[data-a="play"]')
             pg.wait_for_timeout(600)
 
+            movement = pg.evaluate(
+                """() => {
+                    const p = { x: 0, y: 0 };
+                    const first = mMovePlayer(p, { x: 10, y: 0 }, 10, .02);
+                    const second = mMovePlayer(p, { x: 10, y: 0 }, 10, .02);
+                    const beforeTurn = p.x;
+                    mMovePlayer(p, { x: -10, y: 0 }, 10, .02);
+                    const carriesMomentum = p.x > beforeTurn;
+                    let maxSpeed = Math.max(first, second);
+                    for (let i = 0; i < 120; i++) maxSpeed = Math.max(maxSpeed, mMovePlayer(p, { x: -10, y: 0 }, 10, .02));
+                    return { first, second, carriesMomentum, maxSpeed, remaining: Math.abs(p.x + 10) };
+                }"""
+            )
+            assert movement["second"] > movement["first"], f"Expected player acceleration, got {movement}"
+            assert movement["carriesMomentum"], f"Expected smooth direction change with inertia, got {movement}"
+            assert movement["maxSpeed"] <= 10.001, f"Player exceeded maximum movement speed: {movement}"
+            assert movement["remaining"] < 0.05, f"Player did not settle at the movement target: {movement}"
+
+            weather = pg.evaluate(
+                """() => {
+                    const south = lvWeatherProfile("RS", "BRA", 7);
+                    const northeast = lvWeatherProfile("CE", "BRA", 7);
+                    const wetAmazon = lvWeatherProfile("AM", "BRA", 2);
+                    const dryAmazon = lvWeatherProfile("AM", "BRA", 8);
+                    const a = lvWeatherFor({ uf: "RS" }, 7, "D", "same-fixture");
+                    const b = lvWeatherFor({ uf: "RS" }, 7, "D", "same-fixture");
+                    const stormStop = Array.from({ length: 2000 }, (_, i) => lvWeatherFor({ uf: "AM" }, 2, "D", `storm-${i}`))
+                        .find(w => w.eventType === "storm" || w.eventType === "flood");
+                    const lightFailure = Array.from({ length: 2000 }, (_, i) => lvWeatherFor({ uf: "RS" }, 7, "D", `light-${i}`))
+                        .find(w => w.eventType === "blackout");
+                    const M = __T.lvM(), player = __T.G.pl.find(p => p.id === M.xi.find(Boolean));
+                    const clear = { t: 20, humidity: .5, wet: 0, rough: .25, wind: 5, snow: false };
+                    const harsh = { t: 34, humidity: .9, wet: 1, rough: 3, wind: 75, snow: false };
+                    return {
+                        south, northeast, wetAmazon, dryAmazon,
+                        stable: JSON.stringify(a) === JSON.stringify(b),
+                        stormStop, lightFailure,
+                        live: { region: M.wx.region, temperature: M.wx.t, text: M.wx.txt },
+                        ratings: [lvWeatherRating(M.xi, clear), lvWeatherRating(M.xi, harsh)],
+                        loads: [lvWeatherLoad(player, clear), lvWeatherLoad(player, harsh)],
+                    };
+                }"""
+            )
+            assert weather["south"]["min"] < weather["northeast"]["min"], f"Southern winter should be colder than the Northeast: {weather}"
+            assert weather["south"]["snowChance"] > 0 and weather["northeast"]["snowChance"] == 0, (
+                f"Snow should be possible in the South, not in the Northeast: {weather}"
+            )
+            assert weather["wetAmazon"]["rainChance"] > weather["dryAmazon"]["rainChance"], (
+                f"Amazon wet/dry seasons were not reflected: {weather}"
+            )
+            assert weather["stable"], f"Weather should be stable for the same fixture and date: {weather}"
+            assert weather["live"]["region"] and weather["live"]["temperature"] is not None, (
+                f"Live match should expose its generated conditions: {weather}"
+            )
+            for event in (weather["stormStop"], weather["lightFailure"]):
+                assert event and (18 <= event["eventMin"] <= 42 or 54 <= event["eventMin"] <= 80), (
+                    f"Weather stoppages should be possible outside halftime: {event}"
+                )
+            assert weather["ratings"][1] < weather["ratings"][0], f"Harsh weather should reduce team rating: {weather}"
+            assert weather["loads"][1] > weather["loads"][0], f"Harsh weather should increase fatigue: {weather}"
+
             for visual in ("iso", "arcade", "tv"):
                 pg.select_option("#mVisual", visual)
                 visual_state = pg.evaluate(
@@ -275,11 +336,30 @@ def run_suite():
                 """() => {
                     const M = __T.lvM();
                     const ps = M.xi.map(id => __T.G.pl.find(p => p.id === id)).filter(p => p && p.pos !== 'GOL');
-                    return { minFit: Math.min(...ps.map(p => p.fit)), subs: M.subs, info: document.querySelector('#mFitInfo').textContent };
+                    const opp = M.oxi.map(id => M.oFit0[id] - M.oFit[id]).filter(Number.isFinite);
+                    return { minFit: Math.min(...ps.map(p => p.fit)), oppDrop: Math.max(...opp), subs: M.subs, info: document.querySelector('#mFitInfo').textContent };
                 }"""
             )
             assert mid_fit["minFit"] < 100, f"Expected live stamina drop, got {mid_fit}"
+            assert mid_fit["oppDrop"] > 0, f"Expected opponent live stamina drop, got {mid_fit}"
             assert "Fôlego do time:" in mid_fit["info"], f"Expected #mFitInfo text, got {mid_fit['info']}"
+
+            opponent_effect = pg.evaluate(
+                """() => {
+                    const M = __T.lvM();
+                    const id = M.oxi.find(id => __T.G.pl.find(p => p.id === id && p.pos !== 'GOL'));
+                    const original = M.oFit[id], before = M.lo;
+                    M.oFit[id] = Math.max(25, original - 20);
+                    calcL();
+                    const after = M.lo;
+                    M.oFit[id] = original;
+                    calcL();
+                    return { before, after };
+                }"""
+            )
+            assert opponent_effect["after"] < opponent_effect["before"], (
+                f"Expected opponent fatigue to reduce its scoring strength, got {opponent_effect}"
+            )
 
             # Skip to end and inspect enriched post-match modal
             pg.click('[data-a="skip"]')
@@ -464,11 +544,11 @@ def run_suite():
                     }""",
                     pre_res["pid"],
                 )
-                print(f"[{mode}] v5.0 full check:", res)
+                print(f"[{mode}] v5.3 full check:", res)
                 assert res["y1"] == res["y0"] + 1, f"Expected year advance, got {res}"
                 assert res["preClub"] == "USR", f"Expected pre-contract player to join USR, got {res['preClub']}"
                 assert res["same"], "Export/import roundtrip mismatch"
-                assert res["v"] == 49, f"Expected G.v == 49, got {res['v']}"
+                assert res["v"] == 52, f"Expected G.v == 52, got {res['v']}"
 
                 # A pending compressed save must be flushed before reload closes the page
                 pg.wait_for_timeout(500)
@@ -513,6 +593,92 @@ def run_suite():
                 assert cloud_restore["proceed"] is False, f"Failed cloud restore must block stale load: {cloud_restore}"
                 assert cloud_restore["preserved"], f"Failed cloud restore must preserve the local save: {cloud_restore}"
 
+                press_ctx = browser.new_context(viewport=vp, has_touch=(mode == "mobile"))
+                press_pg = press_ctx.new_page()
+                press_pg.on(
+                    "pageerror",
+                    lambda e, current_mode=mode: errors.append(f"{current_mode} press pageerror: {e}"),
+                )
+                press_pg.goto(INDEX_URI)
+                press_pg.click("#sGo")
+                press_pg.wait_for_timeout(250)
+                opened = press_pg.evaluate(
+                    """() => {
+                        const T = __T, opp = Object.keys(T.G.clubs).find(id => id !== "USR");
+                        const best = T.G.pl.find(p => p.club === "USR" && !p.inj);
+                        document.querySelector("#modal").classList.add("hide");
+                        T.G.press = { d: T.G.day, o: "V", opp, big: true, best: best && best.id, lab: "Final" };
+                        return T.pressOpen();
+                    }"""
+                )
+                assert opened, f"Press conference did not open in {mode}"
+                scene = press_pg.evaluate(
+                    """() => ({
+                        title: document.querySelector(".pcoHead h2")?.textContent,
+                        reporter: document.querySelector(".pcoReporter")?.textContent,
+                        question: document.querySelector(".pcoQuestion")?.textContent,
+                        progress: document.querySelector(".pcoMeta b")?.textContent,
+                        answers: document.querySelectorAll(".pcoAnswer").length,
+                        sceneWidth: document.querySelector(".pco").getBoundingClientRect().width,
+                    })"""
+                )
+                assert scene["title"] == "Entrevista coletiva", f"Missing press-conference title: {scene}"
+                assert scene["reporter"] and scene["question"], f"Missing reporter or question: {scene}"
+                assert scene["progress"].startswith("PERGUNTA 1 DE "), f"Missing question progress: {scene}"
+                assert scene["answers"] == 3, f"Expected three answer choices: {scene}"
+                assert scene["sceneWidth"] <= vp["width"], f"Press scene overflows {mode} viewport: {scene}"
+                press_pg.locator('#modal:not(.hide) [data-pq="0"]').click()
+                next_progress = press_pg.locator(".pcoMeta b").inner_text()
+                assert next_progress.startswith("PERGUNTA 2 DE "), f"Press conference did not advance: {next_progress}"
+                for _ in range(3):
+                    if press_pg.locator('#modal:not(.hide) [data-pq="0"]').count() == 0:
+                        break
+                    press_pg.locator('#modal:not(.hide) [data-pq="0"]').click()
+                assert press_pg.locator("#modal.hide").count() == 1, "Press conference did not close after the final answer"
+                life = press_pg.evaluate(
+                    """() => {
+                        const T = __T, G = T.G, players = G.pl.filter(p => p.club === "USR" && p.age >= 18);
+                        if (!G.life.enabled || players.length < 3) throw new Error("Missing sensitive events or test players");
+                        const [support, retire, loss] = players;
+                        if (!T.lifeRequestHelp(support.id)) throw new Error("Could not schedule confidential support");
+                        const help = G.inbox.find(m => m.act && m.act.id === "well" && m.act.pid === support.id);
+                        T.evAct(help, true);
+                        const caseStarted = !!G.life.cases[support.id];
+                        const careerEnded = T.lifeCareerEnd(retire.id, "lesão grave");
+                        const died = T.lifeDeath(loss.id, "acidente em deslocamento");
+                        const memorial = G.inbox.find(m => m.act && m.act.id === "luto" && !m.done);
+                        T.evAct(memorial, true);
+                        const startMonth = G.life.cases[support.id].month;
+                        const oldRandom = Math.random;
+                        try {
+                            Math.random = () => .5;
+                            for (let m = startMonth + 1; m <= startMonth + 8; m++) T.lifeMonthly(6, m);
+                        } finally {
+                            Math.random = oldRandom;
+                        }
+                        G.tab = "clube";
+                        T.render();
+                        const toggle = document.querySelector('[data-a="lifeToggle"]');
+                        if (!toggle) throw new Error("Sensitive-events setting is missing");
+                        toggle.click();
+                        const disabled = !G.life.enabled;
+                        document.querySelector('[data-a="lifeToggle"]').click();
+                        return {
+                            caseStarted,
+                            caseResolved: !G.life.cases[support.id],
+                            careerEnded,
+                            deathHandled: died && loss.club === "RET",
+                            disabled,
+                            records: G.life.records.map(r => r.kind),
+                        };
+                    }"""
+                )
+                assert life["caseStarted"] and life["caseResolved"], f"Wellbeing support did not progress: {life}"
+                assert life["careerEnded"] and life["deathHandled"], f"Serious life events were not recorded: {life}"
+                assert life["disabled"], f"Sensitive-event setting did not disable events: {life}"
+                assert {"career", "death", "recovery"}.issubset(set(life["records"])), f"Missing life history records: {life}"
+                press_ctx.close()
+
             ctx.close()
         browser.close()
 
@@ -521,7 +687,7 @@ def run_suite():
         for e in errors:
             print(" -", e)
         sys.exit(1)
-    print("ALL V5.0 CHECKS PASSED")
+    print("ALL V5.3 CHECKS PASSED")
 
 
 if __name__ == "__main__":
