@@ -14,11 +14,11 @@ A narração usa por padrão as vozes disponíveis no aparelho. Opcionalmente, p
 ## Pastas
 
 - `index.html`: fonte canônica e jogo completo (versão 5.0).
-- `dev/`: blocos e scripts históricos de versões anteriores; essa cadeia não gera a versão 5.0 e não deve ser usada para atualizar `index.html`.
+- `arquivo/`: material histórico das versões 4.x (antiga pasta `dev/` e testes avulsos antigos), só para consulta; não é usado pelo jogo nem pelos testes.
 - `assets/audio/`: manifesto e efeitos locais opcionais do estádio.
 - `audio-tools/`: gerador do pacote de efeitos originais via ElevenLabs.
 - `audio-worker/`: proxy seguro de narração neural para Cloudflare Workers.
-- `tests/`: testes com Playwright (simulação de temporadas, migração e persistência de saves, troca dos visuais da partida, narração e renderização offline dos efeitos sonoros em PC e celular; `tests/run_local.py` executa a suíte).
+- `tests/`: suíte oficial de testes com Playwright (simulação de temporadas, migração e persistência de saves, troca dos visuais da partida, narração e renderização offline dos efeitos sonoros em PC e celular; `tests/run_local.py` executa a suíte).
 
 ## Testes
 

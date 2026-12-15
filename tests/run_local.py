@@ -969,6 +969,7 @@ def run_suite():
                             lockOf: async () => null,
                             get: async () => ({ h: { rev: 2, meta }, s: 'remote save' }),
                             put: async () => ({ rev: 1 }),
+                            unlock: async () => {},
                         };
                         const setItem = Storage.prototype.setItem;
                         try {
