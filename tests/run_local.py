@@ -56,6 +56,83 @@ def run_suite():
             pg.click("#sGo")
             pg.wait_for_timeout(250)
 
+            personality = pg.evaluate(
+                """() => {
+                    const T = __T, players = T.G.pl.filter(p => p.club === "USR" && !p.inj && !p.sus);
+                    const p = players[0], a = players[1], first = T.persOf(p).pt;
+                    const traits = T.traitsOf("referee-fixture", "referee");
+                    const ref = T.refOf("referee-fixture"), assistant = T.assistantOf("referee-fixture", 1);
+                    T.evMail("conflict", { pid: p.id, other: a.id, mediator: players[2].id });
+                    const event = T.G.inbox.find(m => m.act && m.act.id === "conflict");
+                    T.evAct(event, true);
+                    T.G.refs.legacy = { h: .1, q: .6, j: 1, pol: 8, cd: 0 };
+                    T.G.brb = { u: 0 };
+                    T.G.brbI = { d: T.G.day + 5, p: .4 };
+                    T.G.v = 55;
+                    migrate();
+                    return {
+                        stable: JSON.stringify(first) === JSON.stringify(T.persOf(p).pt),
+                        playerValuesValid: Object.values(first).every(v => Number.isInteger(v) && v >= 5 && v <= 99),
+                        refereeHasOnlyProfessionalTraits: !("integrity" in traits) && ref.h === undefined && !("integrity" in assistant.pt),
+                        roles: ["coach", "president", "director"].every(role =>
+                            Object.values(T.traitsOf("fixture", role)).every(v => Number.isInteger(v) && v >= 20 && v <= 90)
+                        ),
+                        conflictResolved: !!event.done,
+                        migrationSafe: T.G.v === 57 && T.G.refs.legacy.h === undefined && T.G.refs.legacy.pol === 0 && !T.G.brb && !T.G.brbI,
+                    };
+                }"""
+            )
+            assert personality["stable"], f"Player personality changed between reads: {personality}"
+            assert personality["playerValuesValid"], f"Player traits are outside the 0–100 scale: {personality}"
+            assert personality["refereeHasOnlyProfessionalTraits"], f"Referee traits should be professional, not ethical judgments: {personality}"
+            assert personality["roles"], f"Staff traits are missing or out of range: {personality}"
+            assert personality["conflictResolved"], f"Personality-driven locker-room event did not resolve: {personality}"
+            assert personality["migrationSafe"], f"Legacy save migration retained obsolete referee data: {personality}"
+
+            dialogues = pg.evaluate(
+                """() => {
+                    const T = __T, p = T.G.pl.find(p => p.club === "USR" && !p.inj && !p.sus);
+                    const oldMor = p.mor, oldDay = T.G.day, oldProm = T.G.prm, oldMem = T.dlgD().p[p.id];
+                    p.mor = 30;
+                    T.playerModal(p.id);
+                    document.querySelector(`[data-talkp="${p.id}"]`).click();
+                    const first = document.querySelector("#mdl").textContent;
+                    const optionCount = document.querySelectorAll("#mdl [data-tk]").length;
+                    document.querySelector('#mdl [data-tk="1"]').click();
+                    const saved = T.dlgD().p[p.id];
+                    T.playerModal(p.id);
+                    document.querySelector(`[data-talkp="${p.id}"]`).click();
+                    const cooldown = !document.querySelector("#mdl").textContent.includes("Conversa com");
+                    T.G.day = oldDay + 14;
+                    T.playerModal(p.id);
+                    document.querySelector(`[data-talkp="${p.id}"]`).click();
+                    const followUp = document.querySelector("#mdl").textContent;
+                    T.talkAns(2);
+                    p.mor = oldMor; T.G.day = oldDay; T.G.prm = oldProm;
+                    if (oldMem) T.dlgD().p[p.id] = oldMem; else delete T.dlgD().p[p.id];
+                    T.render();
+                    T.G.meet = null; T.dlgD().meet = null;
+                    T.meetModal();
+                    const meeting = document.querySelector("#mdl").textContent;
+                    T.meetAns(1);
+                    const meetingMemory = T.dlgD().meet;
+                    return {
+                        personalized: first.includes("essa fase está pesando"),
+                        options: optionCount,
+                        recorded: saved && saved.choice === 1,
+                        cooldown,
+                        remembers: followUp.includes("Na última conversa, você explicou meu papel"),
+                        meetingContext: meeting.includes("Reunião com o elenco") && meeting.includes("moral média"),
+                        meetingMemory: meetingMemory && meetingMemory.choice === 1,
+                    };
+                }"""
+            )
+            assert dialogues["personalized"], f"Player dialogue did not reflect low morale: {dialogues}"
+            assert dialogues["options"] == 4, f"Player dialogue choices were missing: {dialogues}"
+            assert dialogues["recorded"] and dialogues["remembers"], f"Player conversation history was not continued: {dialogues}"
+            assert dialogues["cooldown"], f"Direct player conversation cooldown was not enforced: {dialogues}"
+            assert dialogues["meetingContext"] and dialogues["meetingMemory"], f"Team meeting dialogue was not contextual or remembered: {dialogues}"
+
             # 1. Advance to first match and test live stamina, live tactics (temp vs keep), and batch subs
             pg.evaluate(
                 """() => {
@@ -726,11 +803,11 @@ def run_suite():
                     }""",
                     pre_res["pid"],
                 )
-                print(f"[{mode}] v5.6 full check:", res)
+                print(f"[{mode}] v5.8 full check:", res)
                 assert res["y1"] == res["y0"] + 1, f"Expected year advance, got {res}"
                 assert res["preClub"] == "USR", f"Expected pre-contract player to join USR, got {res['preClub']}"
                 assert res["same"], "Export/import roundtrip mismatch"
-                assert res["v"] == 55, f"Expected G.v == 55, got {res['v']}"
+                assert res["v"] == 57, f"Expected G.v == 57, got {res['v']}"
 
                 # A pending compressed save must be flushed before reload closes the page
                 pg.wait_for_timeout(500)
@@ -897,7 +974,7 @@ def run_suite():
         for e in errors:
             print(" -", e)
         sys.exit(1)
-    print("ALL V5.6 CHECKS PASSED")
+    print("ALL V5.8 CHECKS PASSED")
 
 
 if __name__ == "__main__":
