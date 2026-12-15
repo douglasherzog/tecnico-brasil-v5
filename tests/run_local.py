@@ -368,6 +368,135 @@ def run_suite():
             pg.click('[data-a="mtacx"]')
             pg.wait_for_timeout(150)
 
+            replay_state = pg.evaluate(
+                """() => {
+                    const M = __T.lvM(), old = {
+                        q: M.q, hold: M.hold, rep: M.rep, angle: M.replayAngle,
+                        paused: M.paused, spd: M.spd,
+                    };
+                    M.paused = true; M.q = []; M.hold = 0; M.rep = false; M.spd = 1;
+                    lvReplay([
+                        { x: 45, y: 40, d: .8, poses: [{ k: "u1", type: "shot" }] },
+                        { x: 70, y: 50, d: .4 },
+                    ], null);
+                    const angles = [], poses = [];
+                    for (let i = 0; i < 100 && M.q.length; i++) {
+                        mBeat([], .1);
+                        if (M.rep && angles[angles.length - 1] !== M.replayAngle) angles.push(M.replayAngle);
+                        if (M.poses) poses.push(...M.poses.map(p => p.type));
+                    }
+                    const result = {
+                        angles,
+                        poses,
+                        beats: M.q.length,
+                        ended: !M.rep,
+                    };
+                    M.q = old.q; M.hold = old.hold; M.rep = old.rep; M.replayAngle = old.angle;
+                    M.spd = old.spd; M.paused = old.paused;
+                    if (!old.paused) sched();
+                    return result;
+                }"""
+            )
+            assert replay_state["angles"] == [0, 1], f"Replay should show both camera angles: {replay_state}"
+            assert replay_state["beats"] == 0 and replay_state["ended"], (
+                f"Replay should finish and clear its active state: {replay_state}"
+            )
+            assert "shot" in replay_state["poses"], f"Replay should preserve the shot action pose: {replay_state}"
+
+            tactical_state = pg.evaluate(
+                """() => {
+                    const T = __T, M = T.lvM(), tac = T.G.tac;
+                    const old = {
+                        ln: tac.ln, wd: tac.wd, pr: tac.pr, ins: { ...tac.ins },
+                        pos: M.pos, ball: { ...M.ball },
+                    };
+                    const index = 2, id = M.xi[index];
+                    M.pos = "u"; M.ball.x = 60; M.ball.y = 50;
+                    tac.ln = 0; tac.wd = 0; tac.ins = {};
+                    const narrow = liveTargets(60, 50, 0)["u" + index];
+                    tac.wd = 2;
+                    const wide = liveTargets(60, 50, 0)["u" + index];
+                    tac.ln = 2;
+                    const highLine = liveTargets(60, 50, 0)["u" + index];
+                    tac.ln = 0; tac.wd = 1; tac.ins[id] = "atk";
+                    const attacking = liveTargets(60, 50, 0)["u" + index];
+                    tac.ins[id] = "def";
+                    const holding = liveTargets(60, 50, 0)["u" + index];
+                    tac.ins[id] = "";
+                    const defaultMark = liveTargets(60, 50, 0)["u" + index];
+                    tac.ins[id] = "mark";
+                    const marking = liveTargets(60, 50, 0)["u" + index];
+                    const rival = M.oxi.map((pid, i) => ({ p: T.G.pl.find(p => p.id === pid), q: M.pp["o" + i] }))
+                        .filter(x => x.p && x.q).sort((a, b) => b.p.ovr - a.p.ovr)[0].q;
+                    const distance = p => Math.hypot(p.x - rival.x, p.y - rival.y);
+                    const out = {
+                        narrowSpan: Math.abs(narrow.y - 50),
+                        wideSpan: Math.abs(wide.y - 50),
+                        lineAdvance: highLine.x - narrow.x,
+                        instructionAdvance: attacking.x - holding.x,
+                        markingDistance: distance(marking),
+                        defaultDistance: distance(defaultMark),
+                    };
+                    tac.ln = old.ln; tac.wd = old.wd; tac.pr = old.pr; tac.ins = old.ins;
+                    M.pos = old.pos; M.ball = old.ball;
+                    return out;
+                }"""
+            )
+            assert tactical_state["wideSpan"] > tactical_state["narrowSpan"], (
+                f"Width should spread the live formation: {tactical_state}"
+            )
+            assert tactical_state["lineAdvance"] > 0, f"High defensive line should advance players: {tactical_state}"
+            assert tactical_state["instructionAdvance"] >= 7, f"Individual instructions should alter positioning: {tactical_state}"
+            assert tactical_state["markingDistance"] < tactical_state["defaultDistance"], (
+                f"Marking instruction should move its player toward the opponent star: {tactical_state}"
+            )
+
+            atmosphere = pg.evaluate(
+                """() => {
+                    const M = __T.lvM(), old = {
+                        home: M.home, gu: M.gu, go: M.go, min: M.min, pos: M.pos, lab: M.f.lab,
+                    };
+                    M.home = true; M.f.lab = "Final"; M.gu = 0; M.go = 0; M.min = 20; M.pos = "o";
+                    const level = crowdMood();
+                    M.gu = 0; M.go = 1; M.min = 90;
+                    const trailingLate = crowdMood();
+                    M.pos = "u";
+                    const homePossession = crowdMood();
+                    Object.assign(M, old);
+                    return { level, trailingLate, homePossession };
+                }"""
+            )
+            assert atmosphere["trailingLate"]["home"] > atmosphere["level"]["home"], (
+                f"Home crowd should become more animated when trailing late in a final: {atmosphere}"
+            )
+            assert atmosphere["homePossession"]["home"] > atmosphere["trailingLate"]["home"], (
+                f"Home possession should raise the home crowd's energy: {atmosphere}"
+            )
+
+            stories = pg.evaluate(
+                """() => {
+                    const T = __T, M = T.lvM(), p = T.G.pl.find(x => x.id === M.xi.find(Boolean));
+                    memD();
+                    const old = {
+                        age: p.age, stats: p.s, tl: T.G.tl.length, gst: T.G.gst, rival: T.G.rivGoals, tx: T.G.tx,
+                    };
+                    p.age = 19; p.s = {}; T.G.gst = {}; T.G.rivGoals = {};
+                    T.G.tx = [{ pid: p.id, from: M.opp, to: "USR" }];
+                    const match = goals => ({
+                        res: { d: { ap: [[p.id], []], ev: Array.from({ length: goals }, () => ({ s: 0, t: "g", p: p.id })) } }
+                    });
+                    matchStories(match(3), 0, M.opp);
+                    matchStories(match(1), 0, M.opp);
+                    matchStories(match(1), 0, M.opp);
+                    const text = T.G.tl.slice(old.tl).map(x => x.t).join(" | ");
+                    p.age = old.age; p.s = old.stats; T.G.tl.length = old.tl;
+                    T.G.gst = old.gst; T.G.rivGoals = old.rival; T.G.tx = old.tx;
+                    return text;
+                }"""
+            )
+            for story in ("estreia", "primeiro gol", "hat-trick", "ex-clube", "3 partidas seguidas"):
+                assert story in stories, f"Expected career timeline story '{story}', got: {stories}"
+
             # Batch substitution: queue 2 swaps in the same stoppage
             pg.click("#mSub")
             pg.wait_for_timeout(200)
@@ -597,11 +726,11 @@ def run_suite():
                     }""",
                     pre_res["pid"],
                 )
-                print(f"[{mode}] v5.5 full check:", res)
+                print(f"[{mode}] v5.6 full check:", res)
                 assert res["y1"] == res["y0"] + 1, f"Expected year advance, got {res}"
                 assert res["preClub"] == "USR", f"Expected pre-contract player to join USR, got {res['preClub']}"
                 assert res["same"], "Export/import roundtrip mismatch"
-                assert res["v"] == 54, f"Expected G.v == 54, got {res['v']}"
+                assert res["v"] == 55, f"Expected G.v == 55, got {res['v']}"
 
                 # A pending compressed save must be flushed before reload closes the page
                 pg.wait_for_timeout(500)
@@ -768,7 +897,7 @@ def run_suite():
         for e in errors:
             print(" -", e)
         sys.exit(1)
-    print("ALL V5.5 CHECKS PASSED")
+    print("ALL V5.6 CHECKS PASSED")
 
 
 if __name__ == "__main__":
