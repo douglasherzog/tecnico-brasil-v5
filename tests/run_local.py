@@ -164,6 +164,37 @@ def run_suite():
             assert supporters["cardOk"], f"Supporter card rendering is broken: {supporters}"
             assert supporters["ythNet"] == supporters["ythNet"] and supporters["ythNet"] >= 0, f"Youth network value is invalid: {supporters}"
 
+            derby_party = pg.evaluate(
+                """() => {
+                    const T = __T, G = T.G, o = T.socD(), riv = T.rivalsOf("USR");
+                    if (!riv.length) throw new Error("Founded club has no rivals for the derby party test");
+                    const other = Object.keys(G.clubs).find(k => k !== "USR" && !riv.includes(k) && !G.clubs[k].co);
+                    const home = { h: "USR", a: riv[0], lab: "Gauchão · teste" }, away = { h: riv[0], a: "USR", lab: "Gauchão · teste" };
+                    const old = { n: o.n, fx: o.fx, cash: G.cash, fan: G.fan };
+                    o.n = 3000; o.fx = 0;
+                    const plain = T.festaOf(home);
+                    T.socFesta();
+                    const backed = T.festaOf(home), visit = T.festaOf(away), none = T.festaOf({ h: "USR", a: other, lab: "Teste" });
+                    const pub = T.festaPub(home, 100000, 20000), att = T.festaAtt(home, 2000);
+                    const cash0 = G.cash, inbox0 = G.inbox.length;
+                    T.festaAfter(home, { gh: 1, ga: 0, att: 3900 });
+                    const charged = cash0 - G.cash, news = G.inbox.slice(0, G.inbox.length - inbox0).some(m => /Festa da torcida/.test(m.title || ""));
+                    const card = T.socCard();
+                    T.socFesta();
+                    const off = !T.socD().fx;
+                    Object.assign(o, { n: old.n, fx: old.fx }); G.cash = old.cash; G.fan = old.fan;
+                    return { plainLv: plain && plain.lv, backedLv: backed && backed.lv, soc: backed && backed.soc, car: visit && visit.car,
+                             visitHome: visit && visit.hu, none, pub, att, charged, news, off,
+                             cardOk: card.includes('data-socf') && !/NaN|undefined/.test(card) };
+                }"""
+            )
+            assert derby_party["none"] is None, f"Non-derby should not get a derby party: {derby_party}"
+            assert 1 <= derby_party["plainLv"] <= derby_party["backedLv"] <= 3, f"Club backing should raise the party level: {derby_party}"
+            assert derby_party["soc"] > 0 and derby_party["car"] > 0 and not derby_party["visitHome"], f"Members should fill the stands and travel: {derby_party}"
+            assert derby_party["pub"] > 20000 and derby_party["att"] > 2000, f"Derby crowd should grow with the party: {derby_party}"
+            assert derby_party["charged"] > 0 and derby_party["news"], f"Backed derby party was not charged/reported: {derby_party}"
+            assert derby_party["cardOk"] and derby_party["off"], f"Derby party toggle is broken: {derby_party}"
+
             stories = pg.evaluate(
                 """() => {
                     const T = __T, p = T.G.pl.find(p => p.club === "USR" && !p.inj && !p.sus);
@@ -1126,6 +1157,32 @@ def run_suite():
                 assert life["disabled"], f"Sensitive-event setting did not disable events: {life}"
                 assert {"career", "death", "recovery"}.issubset(set(life["records"])), f"Missing life history records: {life}"
                 press_ctx.close()
+
+            party_pg = ctx.new_page()
+            party_pg.on("pageerror", lambda e, current_mode=mode: errors.append(f"{current_mode} derby party pageerror: {e}"))
+            party_pg.goto(INDEX_URI)
+            party_pg.click("#sGo")
+            party_pg.wait_for_timeout(250)
+            party_pg.evaluate(
+                """() => {
+                    const T = __T, riv = T.rivalsOf("USR");
+                    T.socD().n = 3000; T.socD().fx = 1;
+                    T.startMatch({ h: "USR", a: riv[0], lab: "Gauchão · clássico de teste" });
+                }"""
+            )
+            party_pg.wait_for_timeout(1500)
+            live_party = party_pg.evaluate(
+                """() => {
+                    const M = __T.M, log = [...document.querySelectorAll('#mLog > *')].map(e => e.textContent).join(' | ');
+                    return { festa: !!M.festa, lv: M.festa && M.festa.lv, on: M.festa && M.festa.on, pub: M.pub, soc: M.festa && M.festa.soc,
+                             mosaic: /mosaico/.test(log), flareSeats: (M.crowd ? M.crowd.seats.filter(s => s.fl).length : -1) };
+                }"""
+            )
+            assert live_party["festa"] and live_party["lv"] == 3 and live_party["on"], f"Derby party did not start in the live match: {live_party}"
+            assert live_party["mosaic"] and live_party["pub"] >= live_party["soc"] > 0, f"Derby party narration/crowd missing: {live_party}"
+            party_pg.wait_for_timeout(5500)
+            assert party_pg.evaluate("() => !__T.M.festa.on"), "Derby party overlay did not finish"
+            party_pg.close()
 
             ctx.close()
         browser.close()
