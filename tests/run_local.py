@@ -138,6 +138,32 @@ def run_suite():
             assert dialogues["cooldown"], f"Direct player conversation cooldown was not enforced: {dialogues}"
             assert dialogues["meetingContext"] and dialogues["meetingMemory"], f"Team meeting dialogue was not contextual or remembered: {dialogues}"
 
+            supporters = pg.evaluate(
+                """() => {
+                    const T = __T, o = T.socD(), cash0 = T.G.cash;
+                    const start = o.n, rev = T.socRev();
+                    const ythNet = T.ythD().net;
+                    T.socPlan(0);
+                    const popularTarget = T.socTgt();
+                    o.cd = 0; T.socPlan(2);
+                    const premiumTarget = T.socTgt();
+                    o.cd = 0; T.socPlan(1);
+                    T.socCamp(0);
+                    const campaign = !!o.cp, paid = T.G.cash < cash0;
+                    o.mk = 0; o.n = 5000; T.socMonthly();
+                    const milestone = T.G.inbox.some(m => /Marca histórica de sócios/.test(m.t || m.title || ""));
+                    const card = T.socCard();
+                    return { start, rev, popularTarget, premiumTarget, campaign, paid, milestone, ythNet,
+                             cardOk: card.includes("Sócio-torcedor") && !/NaN|undefined/.test(card) };
+                }"""
+            )
+            assert supporters["start"] > 0 and supporters["rev"] > 0, f"Supporter program did not start: {supporters}"
+            assert supporters["popularTarget"] > supporters["premiumTarget"], f"Cheaper plan should attract more members: {supporters}"
+            assert supporters["campaign"] and supporters["paid"], f"Supporter campaign was not charged/started: {supporters}"
+            assert supporters["milestone"], f"Supporter milestone news missing: {supporters}"
+            assert supporters["cardOk"], f"Supporter card rendering is broken: {supporters}"
+            assert supporters["ythNet"] == supporters["ythNet"] and supporters["ythNet"] >= 0, f"Youth network value is invalid: {supporters}"
+
             stories = pg.evaluate(
                 """() => {
                     const T = __T, p = T.G.pl.find(p => p.club === "USR" && !p.inj && !p.sus);
@@ -182,7 +208,7 @@ def run_suite():
 
             development = pg.evaluate(
                 """() => {
-                    const T = __T, youth = T.G.yth.sq[0], mentor = T.G.pl.find(p => p.club === "USR" && p.age >= 24 && !p.inj);
+                    const T = __T, youth = T.G.yth.sq[0], mentor = T.G.pl.filter(p => p.club === "USR" && p.age >= 24 && !p.inj).sort((a, b) => T.persOf(b).ld - T.persOf(a).ld)[0];
                     if (!youth || !mentor) return { assigned: false, challengeChoices: false };
                     const oldMentors = { ...T.G.yth.mentors }, oldRelation = T.G.rel[mentor.id] && { ...T.G.rel[mentor.id] };
                     const oldTimeline = JSON.parse(JSON.stringify(T.G.tl)), oldTab = T.G.tab;
