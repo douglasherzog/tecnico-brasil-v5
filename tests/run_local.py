@@ -130,6 +130,59 @@ def run_suite():
             assert weather["ratings"][1] < weather["ratings"][0], f"Harsh weather should reduce team rating: {weather}"
             assert weather["loads"][1] > weather["loads"][0], f"Harsh weather should increase fatigue: {weather}"
 
+            match_scenes = pg.evaluate(
+                """() => {
+                    const T = __T, oldPlan = T.G.tac.sp, plans = [];
+                    try {
+                        for (const plan of [0, 1, 2]) {
+                            T.G.tac.sp = plan;
+                            const beats = lvCornerScene("u", "fora");
+                            plans.push({ text: beats.map(b => b.txt || "").join(" "), count: beats.length });
+                        }
+                    } finally {
+                        T.G.tac.sp = oldPlan;
+                    }
+                    const f = { h: "USR", a: T.lvM().opp, lab: "Final" };
+                    const final = T.postMatchScene(f, true, 2, 1, null);
+                    const firstLeg = T.postMatchScene({ ...f, lab: "Final (ida)" }, true, 2, 1, null);
+                    const returnLeg = T.postMatchScene({
+                        ...f, lab: "Semifinal", first: { h: "USR", gh: 2, ga: 0 }
+                    }, true, 0, 1, [4, 3]);
+                    openModal(final.html, true);
+                    const rendered = {
+                        wide: document.querySelector("#mdl").classList.contains("wide"),
+                        overflow: document.documentElement.scrollWidth > window.innerWidth,
+                    };
+                    closeModal();
+                    return { plans, final, firstLeg, returnLeg, rendered };
+                }"""
+            )
+            assert "cobra curto" in match_scenes["plans"][0]["text"], (
+                f"Short-corner tactic should include a short pass: {match_scenes['plans'][0]}"
+            )
+            assert "primeiro pau" in match_scenes["plans"][1]["text"], (
+                f"First-post tactic should target the near post: {match_scenes['plans'][1]}"
+            )
+            assert "segundo pau" in match_scenes["plans"][2]["text"], (
+                f"Second-post tactic should target the far post: {match_scenes['plans'][2]}"
+            )
+            assert match_scenes["plans"][0]["count"] > match_scenes["plans"][1]["count"], (
+                f"Short-corner routine should add an extra passing beat: {match_scenes['plans']}"
+            )
+            assert match_scenes["final"]["champion"] and "volta olímpica" in match_scenes["final"]["html"], (
+                f"Final winner should receive the trophy ceremony: {match_scenes['final']}"
+            )
+            assert not match_scenes["firstLeg"]["decisive"], (
+                f"First leg should not prematurely show a title ceremony: {match_scenes['firstLeg']}"
+            )
+            assert match_scenes["returnLeg"]["decisive"] and "agregado" in match_scenes["returnLeg"]["html"], (
+                f"Deciding return leg should show aggregate context: {match_scenes['returnLeg']}"
+            )
+            assert match_scenes["rendered"]["wide"], f"Decision scene should use the wide modal: {match_scenes['rendered']}"
+            assert not match_scenes["rendered"]["overflow"], (
+                f"Decision scene causes horizontal overflow in {mode}: {match_scenes['rendered']}"
+            )
+
             for visual in ("iso", "arcade", "tv"):
                 pg.select_option("#mVisual", visual)
                 visual_state = pg.evaluate(
@@ -544,11 +597,11 @@ def run_suite():
                     }""",
                     pre_res["pid"],
                 )
-                print(f"[{mode}] v5.3 full check:", res)
+                print(f"[{mode}] v5.5 full check:", res)
                 assert res["y1"] == res["y0"] + 1, f"Expected year advance, got {res}"
                 assert res["preClub"] == "USR", f"Expected pre-contract player to join USR, got {res['preClub']}"
                 assert res["same"], "Export/import roundtrip mismatch"
-                assert res["v"] == 52, f"Expected G.v == 52, got {res['v']}"
+                assert res["v"] == 54, f"Expected G.v == 54, got {res['v']}"
 
                 # A pending compressed save must be flushed before reload closes the page
                 pg.wait_for_timeout(500)
@@ -602,6 +655,20 @@ def run_suite():
                 press_pg.goto(INDEX_URI)
                 press_pg.click("#sGo")
                 press_pg.wait_for_timeout(250)
+                variation = press_pg.evaluate(
+                    """() => {
+                        const T = __T, G = T.G, opp = Object.keys(G.clubs).find(id => id !== "USR");
+                        const best = G.pl.find(p => p.club === "USR" && !p.inj);
+                        const base = { d: G.day, opp, big: true, best: best && best.id };
+                        const prompts = ["V", "D", "E"].map(o => T.pressQuestions({ ...base, o })[0].q);
+                        prompts.push(T.pressQuestions({ ...base, pre: 1 })[0].q);
+                        return { uniqueOpenings: new Set(prompts).size, questionCounts: prompts.map((_, i) => T.pressQuestions({
+                            ...base, o: ["V", "D", "E"][i % 3], pre: i === 3 ? 1 : 0,
+                        }).length) };
+                    }"""
+                )
+                assert variation["uniqueOpenings"] == 4, f"Press topics did not adapt to context: {variation}"
+                assert min(variation["questionCounts"]) >= 3, f"Press conference needs a fuller exchange: {variation}"
                 opened = press_pg.evaluate(
                     """() => {
                         const T = __T, opp = Object.keys(T.G.clubs).find(id => id !== "USR");
@@ -619,6 +686,10 @@ def run_suite():
                         question: document.querySelector(".pcoQuestion")?.textContent,
                         progress: document.querySelector(".pcoMeta b")?.textContent,
                         answers: document.querySelectorAll(".pcoAnswer").length,
+                        stage: document.querySelector(".pcoStage")?.dataset.mood,
+                        lights: document.querySelectorAll(".pcoLight").length,
+                        coachAnimation: getComputedStyle(document.querySelector(".pcoCoachFigure")).animationName,
+                        flashAnimation: getComputedStyle(document.querySelector(".pcoFlash")).animationName,
                         sceneWidth: document.querySelector(".pco").getBoundingClientRect().width,
                     })"""
                 )
@@ -626,10 +697,20 @@ def run_suite():
                 assert scene["reporter"] and scene["question"], f"Missing reporter or question: {scene}"
                 assert scene["progress"].startswith("PERGUNTA 1 DE "), f"Missing question progress: {scene}"
                 assert scene["answers"] == 3, f"Expected three answer choices: {scene}"
+                assert scene["stage"] and scene["lights"] == 2, f"Missing animated press-room scene: {scene}"
+                assert scene["coachAnimation"] == "pcoCoachIdle" and scene["flashAnimation"] == "pcoFlash", (
+                    f"Press-room animations are missing: {scene}"
+                )
                 assert scene["sceneWidth"] <= vp["width"], f"Press scene overflows {mode} viewport: {scene}"
+                first_answer = press_pg.locator(".pcoAnswer span").nth(1).inner_text()
                 press_pg.locator('#modal:not(.hide) [data-pq="0"]').click()
                 next_progress = press_pg.locator(".pcoMeta b").inner_text()
                 assert next_progress.startswith("PERGUNTA 2 DE "), f"Press conference did not advance: {next_progress}"
+                response = press_pg.locator(".pcoReply span").inner_text()
+                gesture = press_pg.locator(".pcoStage").get_attribute("data-gesture")
+                assert first_answer in response and gesture == "warm", (
+                    f"Press answer was not reflected in the live scene: {response}, {gesture}"
+                )
                 for _ in range(3):
                     if press_pg.locator('#modal:not(.hide) [data-pq="0"]').count() == 0:
                         break
@@ -687,7 +768,7 @@ def run_suite():
         for e in errors:
             print(" -", e)
         sys.exit(1)
-    print("ALL V5.3 CHECKS PASSED")
+    print("ALL V5.5 CHECKS PASSED")
 
 
 if __name__ == "__main__":
