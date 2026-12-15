@@ -78,7 +78,7 @@ def run_suite():
                             Object.values(T.traitsOf("fixture", role)).every(v => Number.isInteger(v) && v >= 20 && v <= 90)
                         ),
                         conflictResolved: !!event.done,
-                        migrationSafe: T.G.v === 57 && T.G.refs.legacy.h === undefined && T.G.refs.legacy.pol === 0 && !T.G.brb && !T.G.brbI,
+                        migrationSafe: T.G.v === 58 && !!T.G.story && !!T.G.rel && !!T.G.identityByClub && T.G.refs.legacy.h === undefined && T.G.refs.legacy.pol === 0 && !T.G.brb && !T.G.brbI,
                     };
                 }"""
             )
@@ -93,6 +93,7 @@ def run_suite():
                 """() => {
                     const T = __T, p = T.G.pl.find(p => p.club === "USR" && !p.inj && !p.sus);
                     const oldMor = p.mor, oldDay = T.G.day, oldProm = T.G.prm, oldMem = T.dlgD().p[p.id];
+                    const oldRelations = JSON.parse(JSON.stringify(T.G.rel || {}));
                     p.mor = 30;
                     T.playerModal(p.id);
                     document.querySelector(`[data-talkp="${p.id}"]`).click();
@@ -108,6 +109,7 @@ def run_suite():
                     document.querySelector(`[data-talkp="${p.id}"]`).click();
                     const followUp = document.querySelector("#mdl").textContent;
                     T.talkAns(2);
+                    const relationshipAdvanced = !!T.G.rel[p.id] && T.G.rel[p.id].n > ((oldRelations[p.id] || {}).n || 0);
                     p.mor = oldMor; T.G.day = oldDay; T.G.prm = oldProm;
                     if (oldMem) T.dlgD().p[p.id] = oldMem; else delete T.dlgD().p[p.id];
                     T.render();
@@ -116,10 +118,12 @@ def run_suite():
                     const meeting = document.querySelector("#mdl").textContent;
                     T.meetAns(1);
                     const meetingMemory = T.dlgD().meet;
+                    T.G.rel = oldRelations;
                     return {
                         personalized: first.includes("essa fase está pesando"),
                         options: optionCount,
                         recorded: saved && saved.choice === 1,
+                        relationshipAdvanced,
                         cooldown,
                         remembers: followUp.includes("Na última conversa, você explicou meu papel"),
                         meetingContext: meeting.includes("Reunião com o elenco") && meeting.includes("moral média"),
@@ -130,8 +134,88 @@ def run_suite():
             assert dialogues["personalized"], f"Player dialogue did not reflect low morale: {dialogues}"
             assert dialogues["options"] == 4, f"Player dialogue choices were missing: {dialogues}"
             assert dialogues["recorded"] and dialogues["remembers"], f"Player conversation history was not continued: {dialogues}"
+            assert dialogues["relationshipAdvanced"], f"Player conversation did not update persistent trust/respect: {dialogues}"
             assert dialogues["cooldown"], f"Direct player conversation cooldown was not enforced: {dialogues}"
             assert dialogues["meetingContext"] and dialogues["meetingMemory"], f"Team meeting dialogue was not contextual or remembered: {dialogues}"
+
+            stories = pg.evaluate(
+                """() => {
+                    const T = __T, p = T.G.pl.find(p => p.club === "USR" && !p.inj && !p.sus);
+                    const old = {
+                        story: JSON.parse(JSON.stringify(T.G.story)), inbox: T.G.inbox.slice(), nid: T.G.nid,
+                        day: T.G.day, tab: T.G.tab, j: p.j, mor: p.mor, prm: T.G.prm,
+                        rel: T.G.rel[p.id] && JSON.parse(JSON.stringify(T.G.rel[p.id])),
+                        tl: JSON.parse(JSON.stringify(T.G.tl || [])), fan: T.G.fan,
+                    };
+                    const started = T.storyStart("prospect", p.id), active = T.G.story.active;
+                    T.G.tab = "caixa"; T.render();
+                    const choices = document.querySelectorAll(`[data-story="${active.id}"]`).length;
+                    document.querySelector(`[data-story="${active.id}"][data-choice="0"]`).click();
+                    const choiceSaved = T.G.story.active.stage === 1;
+                    p.j = old.j + 2; T.G.story.active.due = T.G.day; T.storyTick();
+                    const resolved = !T.G.story.active && T.G.story.log.length === 1;
+                    T.G.tab = "memoria"; T.render();
+                    const memoryVisible = document.body.textContent.includes("Histórias da carreira") &&
+                        document.body.textContent.includes("ganhou espaço");
+                    T.G.story = old.story; T.G.inbox = old.inbox; T.G.nid = old.nid;
+                    T.G.day = old.day; T.G.tab = old.tab; p.j = old.j; p.mor = old.mor; T.G.prm = old.prm;
+                    T.G.fan = old.fan; T.G.tl = old.tl;
+                    if (old.rel) T.G.rel[p.id] = old.rel; else delete T.G.rel[p.id];
+                    const cancelState = {
+                        story: JSON.parse(JSON.stringify(T.G.story)), inbox: T.G.inbox.slice(),
+                        nid: T.G.nid, tl: JSON.parse(JSON.stringify(T.G.tl || []))
+                    };
+                    const cancelStarted = T.storyStart("group"), cancelId = T.G.story.active && T.G.story.active.id;
+                    T.storyCancel();
+                    const cancelResolved = cancelStarted && !T.G.story.active &&
+                        T.G.inbox.find(m => m.act && m.act.sid === cancelId).done === "Encerrada com a mudança de clube";
+                    T.G.story = cancelState.story; T.G.inbox = cancelState.inbox;
+                    T.G.nid = cancelState.nid; T.G.tl = cancelState.tl;
+                    T.render(); T.save();
+                    return { started, choices, choiceSaved, resolved, memoryVisible, cancelResolved };
+                }"""
+            )
+            assert stories["started"] and stories["choices"] == 3, f"Career story did not open with meaningful choices: {stories}"
+            assert stories["choiceSaved"] and stories["resolved"], f"Career story did not retain and resolve its chapter: {stories}"
+            assert stories["memoryVisible"], f"Resolved story was missing from Career Memory: {stories}"
+            assert stories["cancelResolved"], f"Club change did not close the active career story: {stories}"
+
+            development = pg.evaluate(
+                """() => {
+                    const T = __T, youth = T.G.yth.sq[0], mentor = T.G.pl.find(p => p.club === "USR" && p.age >= 24 && !p.inj);
+                    if (!youth || !mentor) return { assigned: false, challengeChoices: false };
+                    const oldMentors = { ...T.G.yth.mentors }, oldRelation = T.G.rel[mentor.id] && { ...T.G.rel[mentor.id] };
+                    const oldTimeline = JSON.parse(JSON.stringify(T.G.tl)), oldTab = T.G.tab;
+                    T.G.tab = "base"; T.render();
+                    document.querySelector(`[data-ymopen="${youth.id}"]`).click();
+                    const mentorVisible = !!document.querySelector(`#ymPick option[value="${mentor.id}"]`);
+                    document.querySelector("#ymPick").value = mentor.id;
+                    document.querySelector(`[data-yment="${youth.id}"]`).click();
+                    const assigned = mentorVisible && T.G.yth.mentors[youth.id] === mentor.id;
+                    const challengeChoices = ["academia", "torcida"].every(k => !!T.CHL[k]);
+                    T.G.yth.mentors = oldMentors; T.G.tl = oldTimeline;
+                    if (oldRelation) T.G.rel[mentor.id] = oldRelation; else delete T.G.rel[mentor.id];
+                    const candidate = T.G.pl.find(p => p.club && p.club !== "USR" && !p.loanOwner);
+                    const oldChallenge = T.G.chal, oldInbox = T.G.inbox.slice(), oldQueue = T.G.q.slice();
+                    const oldNid = T.G.nid, oldChallengeTimeline = JSON.parse(JSON.stringify(T.G.tl));
+                    T.chalStart("nob");
+                    const queueLength = T.G.q.length;
+                    T.suggest("loanin", candidate.id);
+                    const requestBlocked = T.G.q.length === queueLength;
+                    const originalClub = candidate.club;
+                    T.resolveQ({ t: "loanin", pid: candidate.id });
+                    const pendingBlocked = candidate.club === originalClub &&
+                        T.G.inbox[0].title === "Desafio: contratação bloqueada";
+                    T.G.chal = oldChallenge; T.G.inbox = oldInbox; T.G.q = oldQueue;
+                    T.G.nid = oldNid; T.G.tl = oldChallengeTimeline;
+                    T.G.tab = oldTab; T.render(); T.save();
+                    return { assigned, challengeChoices, requestBlocked, pendingBlocked };
+                }"""
+            )
+            assert (
+                development["assigned"] and development["challengeChoices"]
+                and development["requestBlocked"] and development["pendingBlocked"]
+            ), f"Mentorship or replayable career modes failed: {development}"
 
             # 1. Advance to first match and test live stamina, live tactics (temp vs keep), and batch subs
             pg.evaluate(
@@ -145,6 +229,56 @@ def run_suite():
             )
             pg.click('[data-a="play"]')
             pg.wait_for_timeout(600)
+
+            career_systems = pg.evaluate(
+                """() => {
+                    const T = __T, M = T.lvM();
+                    const oldMatch = { gu: M.gu, go: M.go, opPlan: M.opPlan, opFactor: M.opFactor, adaptText: M.adaptText };
+                    M.opPlan = null; M.gu = 0; M.go = 1;
+                    const trailing = T.oppAdaptAtHT(), trailingPlan = M.opPlan;
+                    M.opPlan = null; M.gu = 1; M.go = 0;
+                    const leading = T.oppAdaptAtHT(), leadingPlan = M.opPlan;
+                    Object.assign(M, oldMatch);
+
+                    const oldIdentity = JSON.parse(JSON.stringify(T.G.identity || null));
+                    const oldIdentityByClub = JSON.parse(JSON.stringify(T.G.identityByClub || {}));
+                    const oldFan = T.G.fan, oldStyle = T.G.tac.st;
+                    T.G.identity = { games: 0, attack: 0, academy: 0, grit: 0, community: 0 };
+                    T.G.identityByClub = {}; T.G.tac.st = 2;
+                    for (let i = 0; i < 5; i++) {
+                        const home = i === 4, us = home ? 0 : 1, opp = 1 - us;
+                        const events = i === 0
+                            ? [{ s: opp, t: "g", m: 10 }, { s: us, t: "g", m: 25 }, { s: us, t: "g", m: 55 }]
+                            : [{ s: us, t: "g", m: 10 }, { s: us, t: "g", m: 25 }, { s: opp, t: "g", m: 55 }];
+                        T.identityAfter({
+                            h: home ? "USR" : M.opp, a: home ? M.opp : "USR",
+                            res: { gh: home ? 2 : 1, ga: home ? 1 : 2, xi: [], d: { ap: [[], []], ev: events } }
+                        }, "V");
+                    }
+                    const culture = {
+                        label: T.clubIdentity(), bonus: T.cultureBonus(),
+                        counters: { ...T.G.identity }, supportedByHomeWins: T.G.fan > oldFan
+                    };
+                    T.G.identity = oldIdentity; T.G.identityByClub = oldIdentityByClub;
+                    T.G.fan = oldFan; T.G.tac.st = oldStyle;
+                    return {
+                        trailingPlan, leadingPlan, trailing, leading,
+                        culture
+                    };
+                }"""
+            )
+            assert career_systems["trailingPlan"] == "attack" and career_systems["leadingPlan"] == "compact", (
+                f"Opponent halftime adaptation did not react to the score: {career_systems}"
+            )
+            assert "atrás" in career_systems["trailing"] and "protege" in career_systems["leading"], (
+                f"Opponent tactical changes were not communicated to the player: {career_systems}"
+            )
+            assert (
+                career_systems["culture"]["label"] == "Jogo ofensivo"
+                and career_systems["culture"]["counters"]["grit"] > 0
+                and career_systems["culture"]["bonus"] > 0
+                and career_systems["culture"]["supportedByHomeWins"]
+            ), f"Club identity did not reflect match results and influence support: {career_systems}"
 
             movement = pg.evaluate(
                 """() => {
@@ -803,11 +937,11 @@ def run_suite():
                     }""",
                     pre_res["pid"],
                 )
-                print(f"[{mode}] v5.8 full check:", res)
+                print(f"[{mode}] v5.9 full check:", res)
                 assert res["y1"] == res["y0"] + 1, f"Expected year advance, got {res}"
                 assert res["preClub"] == "USR", f"Expected pre-contract player to join USR, got {res['preClub']}"
                 assert res["same"], "Export/import roundtrip mismatch"
-                assert res["v"] == 57, f"Expected G.v == 57, got {res['v']}"
+                assert res["v"] == 58, f"Expected G.v == 58, got {res['v']}"
 
                 # A pending compressed save must be flushed before reload closes the page
                 pg.wait_for_timeout(500)
@@ -974,7 +1108,7 @@ def run_suite():
         for e in errors:
             print(" -", e)
         sys.exit(1)
-    print("ALL V5.8 CHECKS PASSED")
+    print("ALL V5.9 CHECKS PASSED")
 
 
 if __name__ == "__main__":
